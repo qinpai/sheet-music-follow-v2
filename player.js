@@ -53,9 +53,9 @@
   /* ---------------- 数据 ---------------- */
   async function boot() {
     const [p, n, k] = await Promise.all([
-      fetch('../data/pieces.json').then(r => r.json()),
-      fetch('../data/notes.json').then(r => r.json()),
-      fetch('../data/keys.json').then(r => r.json()).catch(() => []),
+      fetch('data/pieces.json').then(r => r.json()),
+      fetch('data/notes.json').then(r => r.json()),
+      fetch('data/keys.json').then(r => r.json()).catch(() => []),
     ]);
     S.keys = Array.isArray(k) ? k : (k.keys || []);
     S.pieces = p.pieces || p;
