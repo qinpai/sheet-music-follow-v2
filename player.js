@@ -442,13 +442,9 @@
     if (S.voice !== 'piano') {
       const kit = KITS[S.voice === 'chengu' ? 'chengu' : 'jennifer'];
       if (kit && kit.list.length) {
-        // 唱名样本按“音级”取，不按音高就近取。
-        // 旧写法 nearest(kit.list, n.p) 在低于已加载范围时全部落到最低一个样本（通常是 C4 的 do），
-        // 于是 C3 那一整排无论按哪个键都唱 do，只是移调不同。
-        const wantPc = S.labelMode === 'key'
-          ? ((((n.p - S.doPc) % 12) + 12) % 12)   // 首调：唱的是级数，取该级数在 C 大调的样本
-          : (((n.p % 12) + 12) % 12);             // 固定：取同音级（同唱名）的样本，八度靠移调
-        const p = pickByDegree(kit.list, wantPc);
+        // 人声样本按半音全覆盖载入（48–83 或 36–81），就近取样本就是同一个音高，
+        // 移调量为 0，音色不会被拉成“小黄人”；八度外或缺失时才由就近样本移调顶上。
+        const p = nearest(kit.list, n.p);
         const b = kit.bufs.get(p);
         if (b) play(b, Math.pow(2, (n.p - p) / 12), 0.9, durSec * 0.95);
       }
@@ -810,8 +806,11 @@
     async note(midi, dur) {
       const ctx = ensureCtx();
       if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) { } }
-      const need = S.voice === 'both' ? ['jennifer', 'piano'] : [S.voice];
-      await Promise.all(need.map(loadKit).map(p => Promise.resolve(p).catch(() => null)));
+      const has = v => !!(KITS[v] && KITS[v].bufs.size);
+      // 没有任何可发声音源时先等钢琴载入（11 个文件，很快），保证第一次按键就有声
+      if (!has(S.voice) && !has('piano')) await loadKit('piano').catch(() => null);
+      // 其余情况后台补载，不阻塞按键
+      if (S.voice !== 'piano' && !has(S.voice)) loadKit(S.voice === 'chengu' ? 'chengu' : 'jennifer').catch(() => null);
       const d = Math.max(0.08, dur || 1.1);
       const t0 = ctx.currentTime + 0.012;
       const one = (kit, p, gain, gate) => {
@@ -835,17 +834,14 @@
       let ok = false;
       if (S.voice !== 'piano') {
         const k = KITS[S.voice === 'chengu' ? 'chengu' : 'jennifer'];
-        if (k && k.list.length) {
-          // 与播放同一套取样本规则：按音级取，低音区才不会全唱 do
-          const wantPc = S.labelMode === 'key'
-            ? ((((midi - S.doPc) % 12) + 12) % 12)
-            : (((midi % 12) + 12) % 12);
-          ok = one(k, pickByDegree(k.list, wantPc), S.voice === 'both' ? 0.55 : 0.9, d) || ok;
-        }
+        if (k && k.bufs.size) ok = one(k, nearest(k.list, midi), S.voice === 'both' ? 0.55 : 0.9, d) || ok;
       }
-      if (S.voice === 'piano' || S.voice === 'both') {
-        const k = KITS.piano;
-        if (k && k.bufs.size) ok = one(k, nearest(k.list, midi), S.voice === 'piano' ? 0.95 : 0.5, d + 0.3) || ok;
+      if (S.voice === 'both' && KITS.piano && KITS.piano.bufs.size) {
+        ok = one(KITS.piano, nearest(KITS.piano.list, midi), 0.5, d + 0.3) || ok;
+      }
+      // 兜底：所选音色的样本还没到（或没有），这一下就用钢琴发声，不出现“按了没反应”
+      if (!ok && KITS.piano && KITS.piano.bufs.size) {
+        ok = one(KITS.piano, nearest(KITS.piano.list, midi), 0.95, d + 0.3) || ok;
       }
       return ok;
     }
