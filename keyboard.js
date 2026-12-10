@@ -12,11 +12,17 @@
   /* C3(48) – B5(83)，三个八度；手机上一排放不下，横向滑动查看 */
   var WHITE = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83];
   var SOL = { 0: 'do', 2: 're', 4: 'mi', 5: 'fa', 7: 'sol', 9: 'la', 11: 'ti' };
+  /* 黑键唱名：人声样本用的是 Sotorrio 十二音唱名，黑键不是\u201c升do\u201d，而是 ga/nu/jur/ki/pe，
+     标出来的字必须与人声实际唱的字一致，否则就是\u201c标 do 唱 ga\u201d */
+  var SOL_ACC = { 1: 'ga', 3: 'nu', 6: 'jur', 8: 'ki', 10: 'pe' };
   var NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   function pitchName(midi) {
     return NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
   }
-  function solfege(midi) { return SOL[((midi % 12) + 12) % 12] || ''; }
+  function solfege(midi) {
+    var pc = ((midi % 12) + 12) % 12;
+    return SOL[pc] || SOL_ACC[pc] || '';
+  }
 
   /* 黑键：紧贴某个白键的右侧边界；after = 左侧白键在 WHITE 中的下标 */
   var BLACK = [
@@ -68,6 +74,7 @@
     '  .kb .wk .sol{font-size:10px}',
     '  .kb .wk .nm{font-size:8px;margin-top:2px}',
     '  .kb .bk{padding-bottom:5px}',
+    '  .kb .bk .sol{font-size:8px}',
     '  .kb .bk .nm{font-size:7px;letter-spacing:-.25px}',
     '}'
   ].join('\n');
@@ -124,6 +131,10 @@
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', pitchName(b.midi));
     el.style.left = ((b.after + 1) * whitePct - blackW / 2).toFixed(4) + '%';
+    var sa = document.createElement('span');
+    sa.className = 'sol';
+    sa.textContent = solfege(b.midi);
+    el.appendChild(sa);
     el.style.width = blackW.toFixed(4) + '%';
     var n = document.createElement('span');
     n.className = 'nm';

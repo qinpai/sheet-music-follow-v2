@@ -38,27 +38,24 @@
   const D_E4 = 30;
   const yOf = midi => Y_BOTTOM - (diatonic(midi) - D_E4) * (SP / 2);
   /** 与 1.0 的 notationOf 一致：以 doPc 为 1，算级数名、升号与八度（八度点用 oct 表示） */
+  /* 黑键唱名：与采样库（Sotorrio 十二音唱名）一致，黑键唱 ga/nu/jur/ki/pe，
+     不再写成 \u201c#do\u201d，保证谱面标出来的字就是人声唱出来的字 */
+  const ACC_NAME = { 1: 'ga', 3: 'nu', 6: 'jur', 8: 'ki', 10: 'pe' };
   function solfaOf(midi) {
     const rel = midi - (60 + (S.doPc || 0));
     const oct = Math.floor(rel / 12);
-    let pc = ((rel % 12) + 12) % 12;
-    let deg = DEG_STEP[pc], sharp = '';
-    if (!deg) {
-      let lo = pc;
-      while (lo >= 0 && DEG_STEP[lo] === undefined) lo--;
-      deg = DEG_STEP[lo] || '1';
-      sharp = '\u266F';
-    }
-    return { name: sharp + DEG_NAME[deg], oct: oct };
+    const pc = ((rel % 12) + 12) % 12;
+    if (ACC_NAME[pc]) return { name: ACC_NAME[pc], oct: oct };
+    return { name: DEG_NAME[DEG_STEP[pc]] || 'do', oct: oct };
   }
   const sylOf = midi => solfaOf(midi).name;
 
   /* ---------------- 数据 ---------------- */
   async function boot() {
     const [p, n, k] = await Promise.all([
-      fetch('data/pieces.json').then(r => r.json()),
-      fetch('data/notes.json').then(r => r.json()),
-      fetch('data/keys.json').then(r => r.json()).catch(() => []),
+      fetch('../data/pieces.json').then(r => r.json()),
+      fetch('../data/notes.json').then(r => r.json()),
+      fetch('../data/keys.json').then(r => r.json()).catch(() => []),
     ]);
     S.keys = Array.isArray(k) ? k : (k.keys || []);
     S.pieces = p.pieces || p;
