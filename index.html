@@ -1,0 +1,204 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>五线谱跟弹 · 线性滚动画布</title>
+<style>
+  @font-face{
+    font-family:'Bravura';
+    src:url('bravura.otf') format('opentype');
+    font-display:swap;
+  }
+  :root{
+    --page:#faf6ec; --ink:#2b2b2b; --dim:#8a8175; --line:#d8cdb6;
+    --stamp:#b4472f; --paper:#fffdf7; --edge:#e6ddc9;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--page); color:var(--ink);
+    font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+  }
+  header{padding:10px 14px 6px; flex:none}
+  .trow{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+  #title{font-size:20px; font-weight:600; letter-spacing:.02em}
+  #sub{font-size:12px; color:var(--dim)}
+  #picks{display:flex; gap:6px; overflow-x:auto; padding:8px 0 2px; scrollbar-width:none}
+  #picks::-webkit-scrollbar{display:none}
+  #picks button{
+    flex:none; font:12px/1 inherit; padding:6px 9px; border-radius:999px;
+    border:1px solid var(--edge); background:var(--paper); color:var(--dim); cursor:pointer;
+  }
+  #picks button.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+
+  /* 谱面只占一小行；多出来的高度留给谱面区，符头在纸面里垂直居中 */
+  #stage{
+    position:relative; flex:1 1 auto; min-height:190px; margin:6px 0; overflow:hidden;
+    background:var(--paper); border-top:1px solid var(--edge); border-bottom:1px solid var(--edge);
+    cursor:grab; touch-action:none;
+  }
+  #stage.drag{cursor:grabbing}
+  #wrap{
+    position:absolute; inset:0; overflow:hidden; will-change:scroll-position;
+    pointer-events:none; display:flex; align-items:center;
+  }
+  #score{display:block; margin:0; flex:0 0 auto}
+  #line{
+    position:absolute; top:0; bottom:0; width:2px; left:22%;
+    background:var(--stamp); box-shadow:0 0 0 1px rgba(180,71,47,.15);
+    pointer-events:none;
+  }
+  #line::before,#line::after{
+    content:''; position:absolute; left:-5px; width:12px; height:12px;
+    background:var(--stamp); border-radius:50%;
+  }
+  #line::before{top:-6px}
+  #line::after{bottom:-6px}
+
+  footer{padding:4px 14px 12px; flex:none; display:flex; flex-direction:column; gap:8px}
+  .row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  #play{
+    width:52px; height:52px; border-radius:50%; border:0; background:var(--ink); color:#fff;
+    font-size:16px; cursor:pointer; flex:none;
+  }
+  #play:active{transform:scale(.96)}
+  .ctl{display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim)}
+  input[type=range]{width:150px; accent-color:var(--stamp); background:transparent}
+  #bpmn{width:50px; padding:1px 3px; border:1px solid var(--line); border-radius:4px; background:var(--paper); color:var(--ink); font:600 12px ui-monospace,monospace; text-align:center}
+  #bpmv{font:600 13px ui-monospace,monospace; color:var(--ink); min-width:22px; text-align:right}
+  #seg{display:flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden}
+  #seg button{
+    border:0; background:var(--paper); color:var(--dim); font:12px/1 inherit;
+    padding:8px 11px; cursor:pointer;
+  }
+  #seg button.on{background:var(--ink); color:#fff}
+  #tlabel{font:12px ui-monospace,monospace; color:var(--dim); margin-left:auto}
+  details{font-size:12px; color:var(--dim)}
+  details summary{cursor:pointer; outline:none}
+
+  /* 音画校准：按钮 + 底部面板 */
+  #syncbtn,#metro{
+    flex:0 0 auto; min-width:86px; white-space:nowrap; height:34px; padding:0 14px;
+    border-radius:999px; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid var(--edge); background:var(--paper); color:var(--ink);
+    font-size:13px; font-weight:600; font-family:inherit;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #metro{min-width:78px; padding:0 12px}
+  #syncbtn.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+  #metro.on{background:var(--stamp); border-color:var(--stamp); color:#fff8ef}
+  #syncmask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.34); display:none}
+  #syncmask.open{display:block}
+  #syncpad{
+    position:fixed; left:0; right:0; bottom:0; z-index:60; display:none;
+    background:var(--paper); border-top:1px solid var(--edge);
+    box-shadow:0 -10px 30px rgba(43,43,43,.20);
+    padding:14px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  #syncpad.open{display:block}
+  #syncpad .hd{display:flex; align-items:center; gap:10px; margin:0 0 4px}
+  #syncpad .hd b{font-size:16px; font-weight:600; font-family:inherit; line-height:1.2}
+  #syncpad .hd em{font-size:15px; font-weight:600; font-family:ui-monospace,monospace; color:var(--stamp); font-style:normal; margin-left:2px}
+  #syncpad .x{margin-left:auto; width:40px; height:40px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
+  #syncpad .sub{font-size:12px; color:var(--dim); margin:2px 0 10px}
+  #syncpad input[type=range]{width:100%; height:34px}
+  #syncpad .acts{display:flex; gap:10px; margin-top:10px}
+  #syncpad .big{
+    flex:1; min-height:48px; border-radius:12px; cursor:pointer;
+    border:1px solid var(--stamp); background:var(--stamp); color:#fff8ef;
+    font-size:15px; font-weight:600; font-family:inherit; line-height:1.2;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #syncpad .big.ghost{background:var(--paper); color:var(--ink); border-color:var(--edge)}
+  #syncpad .big:active{transform:scale(.985)}
+  .hint{font-size:12px; color:var(--dim); line-height:1.6}
+  .on{stroke:var(--stamp)}
+.head.on{fill:var(--stamp)}
+.head.hollow.on{fill:#fff;stroke:var(--stamp)}
+.stem.on,.beam.on,.ledger.on,.flag.on{stroke:var(--stamp)}
+.dot.on,.acc.on{fill:var(--stamp)}
+.lyr.on{fill:var(--stamp)}
+.od{fill:#111}
+.od.on{fill:var(--stamp)}
+
+  /* SVG 排版 */
+  .staff{stroke:#3a3a3a; stroke-width:1}
+  .ledger{stroke:#3a3a3a; stroke-width:1}
+  .bar{stroke:#3a3a3a; stroke-width:1}
+  .bar-thin{stroke:#3a3a3a; stroke-width:1}
+  .bar-thick{stroke:#3a3a3a; stroke-width:3.4}
+  .head{fill:#111}
+  .head.hollow{fill:none; stroke:#111; stroke-width:1.6}
+  .stem{stroke:#111; stroke-width:1.5; stroke-linecap:round}
+  .beam{stroke:#111; stroke-width:5; stroke-linecap:butt}
+  .flag{fill:none; stroke:#111; stroke-width:1.7; stroke-linecap:round}
+  .dot{fill:#111}
+  .acc{font:16px serif; fill:#111}
+  .clef{font-family:'Bravura',serif; font-size:52px; fill:#222}
+  .lyr{font:12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; fill:var(--dim); text-anchor:middle; user-select:none}
+  .rest{font:20px serif; fill:#555; text-anchor:middle}
+
+  @media (max-width:520px){
+    #title{font-size:18px}
+    input[type=range]{width:110px}
+    #tlabel{display:none}
+    .hint{font-size:11px}
+    #play{width:46px;height:46px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="trow"><span id="title"></span><span id="sub"></span><label style="margin-left:auto;font-size:12px;color:var(--dim)">唱名 <select id="mode" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"><option value="fixed">固定</option><option value="key">首调</option></select> 1=<select id="key" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"></select></label></div>
+  <div id="picks"></div>
+</header>
+
+<div id="stage">
+  <div id="wrap"><svg id="score" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="line"></div>
+</div>
+
+  <section id="keys" aria-label="小钢琴">
+  <div class="kb" id="kb"></div>
+</section>
+
+<footer>
+  <div class="row">
+    <button id="play">▶</button>
+    <div class="ctl">BPM <input id="bpm" type="range" min="30" max="240" step="1"><input id="bpmn" type="number" min="30" max="240" step="1" value="100"></div>
+    <div class="ctl" id="speed">—</div>
+    <span id="tlabel">0:00.0</span>
+  </div>
+  <div class="row">
+    <div id="seg">
+      <button data-m="piano">钢琴</button>
+      <button data-m="jennifer">人声</button>
+    </div>
+    <div class="ctl">缩放 <input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"></div>
+    <button id="metro" type="button" aria-pressed="false">节拍器</button>
+    <button id="syncbtn" type="button">音画校准</button>
+  </div>
+  <div class="hint">拖住谱面向左右拖：往右拖回到前一小节，往左拖往后走；点一下则是直接定位。空格播放/暂停，←/→ 前后一拍。</div>
+</footer>
+
+<div id="syncmask"></div>
+<div id="syncpad" role="dialog" aria-label="音画校准">
+  <div class="hd"><b>音画校准</b><em id="syncv">0 ms</em><button class="x" id="syncclose" type="button" aria-label="关闭">×</button></div>
+  <div class="sub">声音比红线晚 → 往右调；比红线早 → 往左调</div>
+  <input id="sync" type="range" min="-600" max="300" step="5" value="0">
+  <div class="acts">
+    <button id="synczero" class="big ghost" type="button">归零</button>
+    <button id="syncdone" class="big" type="button">完成</button>
+  </div>
+  <div class="hint" style="margin-top:10px">一边播放一边拖这条滑杆，边听边看，音符与红线对齐就停手。没有标准值，凭感觉调即可，调好会自动记住。</div>
+</div>
+
+<script src="player.js"></script>
+<script src="keyboard.js"></script>
+</body>
+</html>
+

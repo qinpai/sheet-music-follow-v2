@@ -1,0 +1,11 @@
+# 唱名采样为 GPL-3.0，由 scripts/fetch-solfege-samples.ps1 在本机获取，不提交
+samples/jennifer/
+samples/chengu/
+
+# 系统与工具
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+node_modules/
+*.log
