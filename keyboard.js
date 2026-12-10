@@ -97,8 +97,8 @@
   board.setAttribute('role', 'group');
   board.setAttribute('aria-label', '小钢琴，C3 到 B5');
 
-  var whiteW = 100 / WHITE.length;       // 单个白键宽度（%）
-  var blackW = whiteW * 0.62;            // 黑键宽约为白键 62%
+  var whitePct = 100 / WHITE.length;     // 单个白键宽度（%）
+  var blackW = whitePct * 0.62;          // 黑键宽约为白键 62%
 
   WHITE.forEach(function (midi) {
     var el = document.createElement('div');
@@ -123,7 +123,7 @@
     el.dataset.midi = String(b.midi);
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', pitchName(b.midi));
-    el.style.left = ((b.after + 1) * whiteW - blackW / 2).toFixed(4) + '%';
+    el.style.left = ((b.after + 1) * whitePct - blackW / 2).toFixed(4) + '%';
     el.style.width = blackW.toFixed(4) + '%';
     var n = document.createElement('span');
     n.className = 'nm';
