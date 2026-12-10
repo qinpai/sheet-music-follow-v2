@@ -41,11 +41,26 @@ player.js           播放引擎：数据载入、谱面生成、排程、交互
 keyboard.js         小钢琴
 bravura.otf         谱号字形（SIL OFL 1.1）
 samples/piano/      钢琴采样，MIDI 音高命名（45.mp3 … 75.mp3）
+samples/jennifer/   唱名人声（女声，GPL-3.0，C3–B5）
+samples/chengu/     唱名人声（男声，GPL-3.0，C2–A5）
 data/               曲目元数据、音符表、调号推断
 docs/               截图
 scripts/            采样获取等辅助脚本
 serve.py            本地服务器
 ```
+
+## 唱名人声（真人原声）
+
+小钢琴与谱面播放可选三种音色：钢琴音、唱名人声、钢琴 + 唱名。人声是真人按 **Sotorrio 十二音唱名**每半音录一个音节，白键 `do re mi fa sol la ti`，黑键 `ga nu jur ki pe`——不是“升 do”，界面上标的就是唱出来的那个字。
+
+| 音色 | 演唱者 | 音域 | 样本数 |
+|---|---|---|---|
+| jennifer（女声） | Jennifer，源仓库作者 Chengu Wang 的夫人，业余歌手 | C3–B5 | 36 |
+| chengu（男声） | Chengu Wang，源仓库作者，程序员，非职业歌手 | C2–A5 | 46 |
+
+采样源仓库：<https://github.com/wcgbg/solfege-samples>，GPL-3.0。本仓库将其切成单音 WAV（每音约 2 秒）并以 MIDI 音高命名，例如 `samples/jennifer/61.wav` 为女声在 C#4 唱的 `ga`。逐音实测基频偏差在 ±8 音分以内，详见 [docs/solfege.md](docs/solfege.md)。
+
+因包含 GPL-3.0 采样，本仓库整体按 GPL-3.0 发布；若需 MIT 版本，删除 `samples/jennifer/` 与 `samples/chengu/` 即可。
 
 ## 数据格式
 

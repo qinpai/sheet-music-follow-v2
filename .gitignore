@@ -1,6 +1,5 @@
-# 唱名采样为 GPL-3.0，由 scripts/fetch-solfege-samples.ps1 在本机获取，不提交
-samples/jennifer/
-samples/chengu/
+# 唱名人声采样随仓库发布（GPL-3.0），来源见 THIRD-PARTY-NOTICES.md
+# 源文件可用 scripts/fetch-solfege-samples.ps1 重新获取
 
 # 系统与工具
 .DS_Store

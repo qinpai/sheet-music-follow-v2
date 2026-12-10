@@ -33,3 +33,11 @@
 ## 依赖
 
 页面不加载任何第三方 JavaScript 库或 CDN，音频与数据全部来自本仓库文件。
+
+## 唱名人声采样 jennifer / chengu
+
+- 来源：<https://github.com/wcgbg/solfege-samples>（Sotorrio 十二音唱名）
+- 演唱者：Jennifer（女声，C3–B5）、Chengu Wang（男声，C2–A5）
+- 原许可：GPL-3.0
+- 本仓库处理：从上游音阶录音按每音约 2 秒切分为单音 WAV，以 MIDI 音高编号命名，未改变音高与内容
+- 因该采样为 GPL-3.0，本仓库整体以 GPL-3.0 发布（见 LICENSE）
