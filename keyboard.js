@@ -1,4 +1,4 @@
-/* 小钢琴：C4(60) – B5(83)，两个八度。
+/* 小钢琴：C3(48) – B5(83)，三个八度。
  * 只操作 #kb；样式从本文件注入 <style id="kb-style">；发声一律走 window.SMF。
  * 不创建 AudioContext，不写入页面全局变量之外的任何东西。 */
 (function () {
@@ -16,11 +16,13 @@
      标出来的字必须与人声实际唱的字一致，否则就是\u201c标 do 唱 ga\u201d */
   var SOL_ACC = { 1: 'ga', 3: 'nu', 6: 'jur', 8: 'ki', 10: 'pe' };
   var NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var curDoPc = 0;
   function pitchName(midi) {
     return NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
   }
-  function solfege(midi) {
-    var pc = ((midi % 12) + 12) % 12;
+  function solfege(midi, doPc) {
+    var rel = midi - (doPc || 0);
+    var pc = ((rel % 12) + 12) % 12;
     return SOL[pc] || SOL_ACC[pc] || '';
   }
 
@@ -52,17 +54,20 @@
     '.kb .wk:last-child{border-right:0}',
     '.kb .wk .sol{font:600 12px/1.15 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);letter-spacing:.02em;white-space:nowrap}',
     '.kb .wk .nm{font:9px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:#97896f;margin-top:3px;white-space:nowrap}',
-    '.kb .wk.on{background:var(--stamp);box-shadow:inset 0 4px 9px rgba(0,0,0,.16)}',
-    '.kb .wk.on .sol{color:#fff8ef}',
-    '.kb .wk.on .nm{color:#f3d9cf}',
-    '.kb .bk{position:absolute;top:0;height:62%;z-index:2;display:flex;align-items:flex-end;',
-    '  justify-content:center;padding-bottom:6px;background:var(--ink);border:1px solid #191919;',
+    '.kb .wk.on,.kb .wk.play{background:var(--stamp);box-shadow:inset 0 4px 9px rgba(0,0,0,.16)}',
+    '.kb .wk.on .sol,.kb .wk.play .sol{color:#fff8ef}',
+    '.kb .wk.on .nm,.kb .wk.play .nm{color:#f3d9cf}',
+    '.kb .bk{position:absolute;top:0;height:62%;z-index:2;display:flex;flex-direction:column;',
+    '  align-items:center;justify-content:flex-end;padding-bottom:6px;background:var(--ink);border:1px solid #191919;',
     '  border-top:0;border-radius:0 0 3px 3px;box-shadow:0 3px 4px -1px rgba(0,0,0,.45);',
     '  transition:background .06s linear}',
-    '.kb .bk .nm{font:8.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#efe0c4;',
+    '.kb .bk .sol{font:600 9.5px/1.1 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;',
+    '  color:#fff8ef;margin-bottom:2px;white-space:nowrap;pointer-events:none}',
+    '.kb .bk .nm{font:8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#efe0c4;',
     '  white-space:nowrap;overflow:visible;letter-spacing:-.1px;pointer-events:none}',
-    '.kb .bk.on{background:var(--stamp);border-color:#8f3624;box-shadow:0 3px 4px -1px rgba(0,0,0,.35)}',
-    '.kb .bk.on .nm{color:#fff3ec}',
+    '.kb .bk.on,.kb .bk.play{background:var(--stamp);border-color:#8f3624;box-shadow:0 3px 4px -1px rgba(0,0,0,.35)}',
+    '.kb .bk.on .sol,.kb .bk.play .sol{color:#fff8ef}',
+    '.kb .bk.on .nm,.kb .bk.play .nm{color:#fff3ec}',
     '#kout{margin:4px 0 0;flex:none;padding:6px 12px 8px;border-top:1px solid var(--edge);background:var(--paper);',
     '  font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#8a8175;white-space:pre-wrap;word-break:break-all}',
     '@media (max-width:520px){',
@@ -107,21 +112,24 @@
   var whitePct = 100 / WHITE.length;     // 单个白键宽度（%）
   var blackW = whitePct * 0.62;          // 黑键宽约为白键 62%
 
+  var keyEls = new Map();
+
   WHITE.forEach(function (midi) {
     var el = document.createElement('div');
     el.className = 'key wk';
     el.dataset.midi = String(midi);
     el.setAttribute('role', 'button');
-    el.setAttribute('aria-label', pitchName(midi) + ' ' + solfege(midi));
+    el.setAttribute('aria-label', pitchName(midi) + ' ' + solfege(midi, 0));
     var s = document.createElement('span');
     s.className = 'sol';
-    s.textContent = solfege(midi);
+    s.textContent = solfege(midi, 0);
     var n = document.createElement('span');
     n.className = 'nm';
     n.textContent = pitchName(midi);
     el.appendChild(s);
     el.appendChild(n);
     board.appendChild(el);
+    keyEls.set(midi, { el: el, sol: s });
   });
 
   BLACK.forEach(function (b) {
@@ -129,11 +137,11 @@
     el.className = 'key bk';
     el.dataset.midi = String(b.midi);
     el.setAttribute('role', 'button');
-    el.setAttribute('aria-label', pitchName(b.midi));
+    el.setAttribute('aria-label', pitchName(b.midi) + ' ' + solfege(b.midi, 0));
     el.style.left = ((b.after + 1) * whitePct - blackW / 2).toFixed(4) + '%';
     var sa = document.createElement('span');
     sa.className = 'sol';
-    sa.textContent = solfege(b.midi);
+    sa.textContent = solfege(b.midi, 0);
     el.appendChild(sa);
     el.style.width = blackW.toFixed(4) + '%';
     var n = document.createElement('span');
@@ -141,6 +149,7 @@
     n.textContent = pitchName(b.midi);
     el.appendChild(n);
     board.appendChild(el);
+    keyEls.set(b.midi, { el: el, sol: sa });
   });
 
   section.insertBefore(cap, kb);
@@ -188,13 +197,44 @@
     var smf = window.SMF;
     var v = smf && typeof smf.voice === 'function' ? smf.voice() : '';
     if (v === 'piano') return '钢琴音';
-    if (v === 'jennifer' || v === 'chengu') return '唱名音';
+    if (v === 'jennifer') return '女声唱名';
+    if (v === 'chengu') return '男声唱名';
     if (v === 'both') return '钢琴 + 唱名';
     return '等待音源';
   }
-  function refreshHint() { hint.textContent = '当前音色：' + voiceLabel(); }
-  refreshHint();
-  setInterval(refreshHint, 400);
+  var playEl = null;
+  function syncFromPlayer() {
+    hint.textContent = '当前音色：' + voiceLabel();
+    var smf = window.SMF;
+    if (!smf) return;
+    if (typeof smf.doPc === 'function') {
+      var dp = smf.doPc() || 0;
+      if (dp !== curDoPc) {
+        curDoPc = dp;
+        keyEls.forEach(function (item, midi) {
+          var s = solfege(midi, curDoPc);
+          item.sol.textContent = s;
+          item.el.setAttribute('aria-label', pitchName(midi) + ' ' + s);
+        });
+      }
+    }
+    if (typeof smf.activeMidi === 'function') {
+      var m = smf.activeMidi();
+      var nextEl = (typeof m === 'number' && keyEls.has(m)) ? keyEls.get(m).el : null;
+      if (nextEl !== playEl) {
+        if (playEl) playEl.classList.remove('play');
+        playEl = nextEl;
+        if (playEl) playEl.classList.add('play');
+      }
+    }
+  }
+  function refreshHint() { syncFromPlayer(); }
+  syncFromPlayer();
+  if (window.SMF && typeof window.SMF.subscribe === 'function') {
+    window.SMF.subscribe(syncFromPlayer);
+  } else {
+    setInterval(syncFromPlayer, 400);
+  }
 
   /* ---------------- 指针交互：多指 + 滑奏 ---------------- */
   var down = new Map();   // pointerId -> { el, midi }
@@ -288,7 +328,7 @@
     var lines = [];
     function flush() { out.textContent = lines.join('\n'); }
 
-    lines.push('keys=14 white / 10 black');
+    lines.push('keys=' + WHITE.length + ' white / ' + BLACK.length + ' black');
     flush();
 
     function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }

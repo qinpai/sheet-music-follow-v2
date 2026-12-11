@@ -19,7 +19,7 @@ RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "SheetMusicFollow/1.0"
+    server_version = "SheetMusicFollow/2.0"
     protocol_version = "HTTP/1.1"
 
     extensions_map = {
@@ -28,6 +28,9 @@ class Handler(SimpleHTTPRequestHandler):
         ".js": "text/javascript; charset=utf-8",
         ".json": "application/json",
         ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".otf": "font/otf",
+        ".svg": "image/svg+xml",
         ".png": "image/png",
         ".md": "text/markdown; charset=utf-8",
     }

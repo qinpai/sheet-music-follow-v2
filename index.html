@@ -116,14 +116,14 @@
   #syncpad .big.ghost{background:var(--paper); color:var(--ink); border-color:var(--edge)}
   #syncpad .big:active{transform:scale(.985)}
   .hint{font-size:12px; color:var(--dim); line-height:1.6}
-  .on{stroke:var(--stamp)}
-.head.on{fill:var(--stamp)}
-.head.hollow.on{fill:#fff;stroke:var(--stamp)}
-.stem.on,.beam.on,.ledger.on,.flag.on{stroke:var(--stamp)}
-.dot.on,.acc.on{fill:var(--stamp)}
-.lyr.on{fill:var(--stamp)}
-.od{fill:#111}
-.od.on{fill:var(--stamp)}
+  #score .on{stroke:var(--stamp)}
+  #score .head.on{fill:var(--stamp)}
+  #score .head.hollow.on{fill:#fff;stroke:var(--stamp)}
+  #score .stem.on,#score .beam.on,#score .ledger.on,#score .flag.on{stroke:var(--stamp)}
+  #score .dot.on,#score .acc.on{fill:var(--stamp)}
+  #score .lyr.on{fill:var(--stamp)}
+  #score .od{fill:#111}
+  #score .od.on{fill:var(--stamp)}
 
   /* SVG 排版 */
   .staff{stroke:#3a3a3a; stroke-width:1}
@@ -176,13 +176,15 @@
   <div class="row">
     <div id="seg">
       <button data-m="piano">钢琴</button>
-      <button data-m="jennifer">人声</button>
+      <button data-m="jennifer">女声</button>
+      <button data-m="chengu">男声</button>
+      <button data-m="both">钢琴+人声</button>
     </div>
     <div class="ctl">缩放 <input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"></div>
     <button id="metro" type="button" aria-pressed="false">节拍器</button>
     <button id="syncbtn" type="button">音画校准</button>
   </div>
-  <div class="hint">拖住谱面向左右拖：往右拖回到前一小节，往左拖往后走；点一下则是直接定位。空格播放/暂停，←/→ 前后一拍。</div>
+  <div class="hint">拖住谱面向左右拖：往右拖回到前一小节，往左拖往后走；点一下则是直接定位。空格播放/暂停，←/→ 或 [/] 前后一拍。</div>
 </footer>
 
 <div id="syncmask"></div>
@@ -197,8 +199,8 @@
   <div class="hint" style="margin-top:10px">一边播放一边拖这条滑杆，边听边看，音符与红线对齐就停手。没有标准值，凭感觉调即可，调好会自动记住。</div>
 </div>
 
-<script src="player.js?v=20261210r"></script>
-<script src="keyboard.js?v=20261210r"></script>
+<script src="player.js?v=20261211"></script>
+<script src="keyboard.js?v=20261211"></script>
 </body>
 </html>
 

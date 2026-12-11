@@ -1,6 +1,6 @@
 # 第三方许可
 
-本仓库中不属于 MIT 许可的部分列在下面。代码（`index.html`、`player.js`、`keyboard.js`、`serve.py`）按根目录 `LICENSE` 的 MIT 条款授权。
+因包含 GPL-3.0 唱名人声采样，本仓库整体按根目录 `LICENSE` 的 GPL-3.0 条款发布；若删除 `samples/jennifer/` 与 `samples/chengu/`，其余自研代码（`index.html`、`player.js`、`keyboard.js`、`serve.py`）可按 MIT 协议独立使用。第三方素材许可列在下面。
 
 ## 钢琴采样 · `samples/piano/`
 
@@ -20,11 +20,11 @@
 
 ## 唱名人声采样 · `samples/jennifer/`、`samples/chengu/`
 
-- 作品：solfege-samples
-- 作者：wcgbg
-- 许可：GNU General Public License v3.0
+- 作品：solfege-samples（Sotorrio 十二音唱名）
+- 作者与演唱者：wcgbg；Jennifer（女声，C3–B5，36 音）、Chengu Wang（男声，C2–A5，46 音）
+- 许可：GNU General Public License v3.0（GPL-3.0）
 - 来源：<https://github.com/wcgbg/solfege-samples>
-- 说明：**不随本仓库分发**。GPL-3.0 与 MIT 不兼容，仓库只提供 `scripts/fetch-solfege-samples.ps1` 供使用者从上游自行获取。获取后该目录中的音频受 GPL-3.0 约束，与本仓库的 MIT 代码分别授权。
+- 处理与分发：从上游音阶录音按每音约 2 秒切分为单音 WAV，以 MIDI 音高编号命名，未改变音高与内容；随本仓库分发，故本仓库整体以 GPL-3.0 发布（见 `LICENSE`）。另提供 `scripts/fetch-solfege-samples.ps1` 供重新获取。
 
 ## 曲目数据 · `data/`
 
@@ -33,11 +33,3 @@
 ## 依赖
 
 页面不加载任何第三方 JavaScript 库或 CDN，音频与数据全部来自本仓库文件。
-
-## 唱名人声采样 jennifer / chengu
-
-- 来源：<https://github.com/wcgbg/solfege-samples>（Sotorrio 十二音唱名）
-- 演唱者：Jennifer（女声，C3–B5）、Chengu Wang（男声，C2–A5）
-- 原许可：GPL-3.0
-- 本仓库处理：从上游音阶录音按每音约 2 秒切分为单音 WAV，以 MIDI 音高编号命名，未改变音高与内容
-- 因该采样为 GPL-3.0，本仓库整体以 GPL-3.0 发布（见 LICENSE）

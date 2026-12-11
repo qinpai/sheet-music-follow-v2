@@ -23,9 +23,20 @@
   const S = {
     pieces: null, notesDb: null, piece: null, notes: [], bpm: 100, scale: 1,
     voice: 'piano', labelMode: 'fixed', playing: false, startCtx: 0, startBeat: 0, syncMs: 0,
-    metro: false, metroNext: 0,
-    totalBeats: 0, bpb: 2, raf: 0, curIndex: -1, geo: [], sc: 1, off: 0,
+    metro: false, metroNext: null,
+    totalBeats: 0, bpb: 2, raf: 0, schedTimer: 0, playSeq: 0, scheduled: [],
+    curIndex: -1, activeMidi: null, geo: [], sc: 1, off: 0,
   };
+  const SUBS = new Set();
+  function notifyState() {
+    SUBS.forEach(fn => { try { fn(); } catch (e) { } });
+  }
+  function isDotted(d) {
+    const v = d / 1.5;
+    if (!(v > 0)) return false;
+    const lg = Math.log(v) / Math.LN2;
+    return Math.abs(lg - Math.round(lg)) < 1e-4;
+  }
 
   const $ = (s, r) => (r || document).querySelector(s);
   const NS = 'http://www.w3.org/2000/svg';
@@ -80,6 +91,8 @@
 
   function load(no) {
     // 换曲只换谱面，不自动发声：先停掉正在播放的时间线，停在开头等用户按播放
+    S.playSeq++;
+    stopSched();
     if (S.playing) { S.playing = false; try { stopAudio(); } catch (e) { } }
     cancelAnimationFrame(S.raf);
     if ($('#play')) $('#play').textContent = '\u25B6';
@@ -108,11 +121,12 @@
     } catch (e) { }
     S.totalBeats = S.piece.beats;
     S.bpb = S.piece.bpb || 2;
-    build(); syncHud(); seekBeat(0); applyScale(); render();
+    build(); syncHud(); seekBeat(0); applyScale(); render(); notifyState();
   }
 
   /* ---------------- 排版 ---------------- */
   function build() {
+    S.curIndex = -1;
     const W = XL + V * S.totalBeats + 140;
     const H = LYR_Y + 26 + PAD;
     const svg = $('#score');
@@ -180,11 +194,14 @@
         add('line', { x1: gx - 13, y1: Y_BOTTOM - (k - D_E4) * (SP / 2), x2: gx + 13, y2: Y_BOTTOM - (k - D_E4) * (SP / 2), class: 'ledger', 'data-i': i });
 
       add('ellipse', {
-        cx: gx, cy: gy, rx: 8, ry: 5.7, 'data-i': i,
-        class: n.d >= 2 ? 'head hollow nh' : 'head nh',
-        transform: 'rotate(-13 ' + gx + ' ' + gy + ')',
+        cx: gx, cy: gy, rx: n.d >= 3.9 ? 9.2 : 8, ry: 5.7, 'data-i': i,
+        class: n.d >= 1.98 ? 'head hollow nh' : 'head nh',
+        transform: n.d >= 3.9 ? '' : ('rotate(-13 ' + gx + ' ' + gy + ')'),
       });
-      if (Math.abs(n.d - 1.5) < 0.01) add('circle', { cx: gx + 12, cy: gy - 3.5, r: 1.8, class: 'dot', 'data-i': i });
+      if (isDotted(n.d)) {
+        const onLine = (d % 2) === 0;
+        add('circle', { cx: gx + 12.5, cy: onLine ? gy - 3.5 : gy, r: 1.9, class: 'dot', 'data-i': i });
+      }
       if (SHARP.has(((n.p % 12) + 12) % 12)) add('text', { x: gx - 14, y: gy + 5, class: 'acc', 'data-i': i }, '\u266F');
     });
 
@@ -199,7 +216,6 @@
       const avg = ys.reduce((a, b) => a + b, 0) / ys.length;
       const up = avg > MID_Y;
       // 组内出现十六分音符时用两层符杠
-      const two = grp.some(o => S.notes[o.i].d <= 0.26);
       const ends = grp.map(o => { const gg = S.geo[o.i]; return up ? gg.y - 3.6 * SP : gg.y + 3.6 * SP; });
       let ty = up ? Math.min(...ends) : Math.max(...ends);
       const lim = 4.6 * SP;
@@ -221,21 +237,34 @@
           add('path', { d: 'M' + stemX(a, up) + ' ' + ty2 + ' L' + stemX(b, up) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': grp[k].i });
         }
       }
+      // 孤立十六分音符（前后均非十六分）补短副符杠
+      for (let k = 0; k < grp.length; k++) {
+        if (S.notes[grp[k].i].d > 0.26) continue;
+        const left16 = k > 0 && S.notes[grp[k - 1].i].d <= 0.26;
+        const right16 = k + 1 < grp.length && S.notes[grp[k + 1].i].d <= 0.26;
+        if (!left16 && !right16) {
+          const sx = stemX(S.geo[grp[k].i], up);
+          const dir = k === 0 ? 1 : -1;
+          add('path', { d: 'M' + sx + ' ' + ty2 + ' L' + (sx + dir * 12) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': grp[k].i });
+        }
+      }
     });
 
-    // 单音符的符干与符尾
+    // 单音符的符干与符尾（全音符 d>=3.9 不画符干）
     S.notes.forEach((n, i) => {
       const gg = S.geo[i];
-      if (gg.up !== null) return;
+      if (gg.up !== null || n.d >= 3.9) return;
       const up = gg.y > MID_Y + 0.1;
       gg.up = up;
       const sx = stemX(gg, up), len = 3.5 * SP;
       const tip = up ? gg.y - len : gg.y + len;
       add('line', { x1: sx, y1: gg.y + (up ? -3 : 3), x2: sx, y2: tip, class: 'stem', 'data-i': i });
-      if (n.d === 0.5) {
+      const flags = n.d <= 0.26 ? 2 : (n.d <= 0.76 ? 1 : 0);
+      for (let fi = 0; fi < flags; fi++) {
         const dir = up ? 1 : -1;
+        const fy = tip + fi * 6 * dir;
         add('path', {
-          d: 'M' + sx + ' ' + tip + ' c 8 ' + (5 * dir) + ', 10 ' + (12 * dir) + ', 3 ' + (18 * dir) +
+          d: 'M' + sx + ' ' + fy + ' c 8 ' + (5 * dir) + ', 10 ' + (12 * dir) + ', 3 ' + (18 * dir) +
              ' c 6 ' + (-6 * dir) + ', 4 ' + (-12 * dir) + ', -1 ' + (-9 * dir),
           class: 'flag', 'data-i': i,
         });
@@ -247,7 +276,7 @@
     for (let b = 0; b < S.totalBeats; b++) {
       if (starts.has(b)) continue;
       const prev = S.notes.filter(n => n.s < b - 1e-6).pop();
-      if (prev && prev.s + prev.d > b - 1e-6) continue;
+      if (prev && prev.s + prev.d > b + 1e-6) continue;
       const x = XL + V * b;
       add('path', {
         d: 'M' + (x - 3) + ' ' + (Y_BOTTOM - 21) + ' l 6 6 q -7 6 0 12 l -6 -6 q 6 -6 0 -12 z',
@@ -284,8 +313,13 @@
     $('#stage').style.height = Math.round(S.height * S.sc + 12) + 'px';
   }
 
+  function audioBeatNow() {
+    if (!S.playing || !S.ctx) return S.startBeat;
+    return S.startBeat + (S.ctx.currentTime - S.startCtx) * S.bpm / 60;
+  }
+
   function beatNow() {
-    if (!S.playing) return S.startBeat;
+    if (!S.playing || !S.ctx) return S.startBeat;
     const ctx = S.ctx;
     const lat = (ctx.outputLatency || ctx.baseLatency || 0) + S.syncMs / 1000;
     return S.startBeat + (ctx.currentTime - S.startCtx - lat) * S.bpm / 60;
@@ -301,22 +335,26 @@
     $('#tlabel').textContent = fmtTime(Math.max(0, beat));
   }
 
-  /** 把某一拍对应的音符整身点亮：符头、符干、符杠、符尾、加线、附点、变音记号、唱名 */
+  /** 把某一拍对应的音符整身点亮：符头、符干、符杠、符尾、加线、附点、变音记号、唱名，并同步小钢琴亮键 */
   function paintAt(beat) {
     const idx = S.notes.findIndex(n => beat >= n.s - 1e-3 && beat < n.s + Math.max(n.d, 1e-3));
     if (idx === S.curIndex) return;
     S.curIndex = idx;
+    const nextMidi = idx >= 0 ? S.notes[idx].p : null;
+    if (nextMidi !== S.activeMidi) {
+      S.activeMidi = nextMidi;
+      notifyState();
+    }
     const svg = $('#score');
     svg.querySelectorAll('.on').forEach(e => e.classList.remove('on'));
     if (idx < 0) return;
     const bg = S.beamOf && S.beamOf[idx];
     if (bg !== undefined) {
-      // 连在一起的音符整组点亮：同一条符杠下的所有音符 + 符杠本身
+      // 连在一起的音符整组点亮：同一条符杠下的所有音符 + 全部符杠段
       Object.keys(S.beamOf).forEach(k => {
         if (S.beamOf[k] === bg) svg.querySelectorAll('[data-i="' + k + '"]').forEach(e => e.classList.add('on'));
       });
-      const bm = svg.querySelector('[data-beam="' + bg + '"]');
-      if (bm) bm.classList.add('on');
+      svg.querySelectorAll('[data-beam="' + bg + '"]').forEach(e => e.classList.add('on'));
     } else {
       svg.querySelectorAll('[data-i="' + idx + '"]').forEach(e => e.classList.add('on'));
     }
@@ -351,16 +389,15 @@
     return at;
   }
 
-  /* 采样库按需增量加载：换曲时只补缺的音高，不重建整个库。
-     旧写法按 voice 缓存整库并提前 return，换曲后新曲需要、而第一首没加载过的音高
-     会落到 nearest()，用邻近音顶替（ti 被顶成 do、降八度 la 被顶成 do、fa 被顶成 mi）。*/
+  /* 采样库按需增量加载：各声库精确匹配已有音域，避免 404 请求 */
+  const KIT_RANGES = {
+    piano: [45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75],
+    jennifer: Array.from({ length: 36 }, (_, i) => 48 + i),
+    chengu: Array.from({ length: 46 }, (_, i) => 36 + i),
+  };
   async function loadKit(voice) {
     const kit = KITS[voice] || (KITS[voice] = { bufs: new Map(), list: [], _q: Promise.resolve() });
-    // 唱名人声要按音级取样本，所以整段音域都载入（缺失的文件跳过）；
-    // 钢琴只载 11 个采样点，播放时按音高变速。
-    const need = voice === 'piano'
-      ? [45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75]
-      : Array.from({ length: 49 }, (_, i) => 36 + i);
+    const need = KIT_RANGES[voice] || KIT_RANGES.jennifer;
     kit._q = kit._q.then(async () => {
       const ctx = ensureCtx();
       const queue = need.filter(p => !kit.bufs.has(p));
@@ -391,24 +428,37 @@
     return best;
   }
 
-  /* 按音级挑样本：pc 相同的优先；同距离时取靠近 C4 的那个，减少移调失真。
-     这样低音区 / 高音区都能保持唱名正确，只做八度移调。 */
-  function pickByDegree(list, pc) {
-    let best = list[0], bd = 99, bc = 99;
+  /* 按唱名音级挑样本：在匹配音级的样本中取最靠近目标 MIDI 音高的那个，减少移调幅度 */
+  function pickByDegree(list, pc, targetMidi) {
+    const ref = typeof targetMidi === 'number' ? targetMidi : 60;
+    let best = list[0], bd = 99, bc = 999;
     for (const q of list) {
       const qp = ((q % 12) + 12) % 12;
       const diff = Math.abs(qp - pc);
       const d = Math.min(diff, 12 - diff);
-      const c = Math.abs(q - 60);
+      const c = Math.abs(q - ref);
       if (d < bd || (d === bd && c < bc)) { bd = d; best = q; bc = c; }
     }
     return best;
+  }
+
+  /* 固定唱名 / C 调直接按绝对音高取样（0 半音移调）；首调非 C 调按相对音级取对应唱名样本 */
+  function pickVocalSample(kit, midi) {
+    if (!S.doPc) return nearest(kit.list, midi);
+    const degPc = (((midi - S.doPc) % 12) + 12) % 12;
+    return pickByDegree(kit.list, degPc, midi);
   }
 
   let MG = null;
   function master() {
     if (!MG) { MG = S.ctx.createGain(); MG.gain.value = 0.9; MG.connect(S.ctx.destination); }
     return MG;
+  }
+
+  function pruneScheduled(now) {
+    if (S.scheduled.length > 64) {
+      S.scheduled = S.scheduled.filter(v => v.end > now);
+    }
   }
 
   const STATS = { fired: 0, late: 0, worst: 0 };
@@ -420,30 +470,31 @@
     if (dms < 0) { STATS.late++; STATS.worst = Math.min(STATS.worst, dms); }
     if (dms < -150) return;                       // 迟到太多就丢掉，避免一次性堆叠
     const t0 = Math.max(ctx.currentTime + 0.004, when);
-    const play = (buf, rate, gain, gate) => {
+    pruneScheduled(ctx.currentTime);
+    const playBuf = (buf, rate, gain, gate) => {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = rate;
+      const off = onsetOf(buf);
+      const avail = Math.max(0.06, (buf.duration - off) / rate);
       const g = ctx.createGain();
-      const hold = Math.max(0.06, Math.min(buf.duration / rate, gate));
+      const hold = Math.max(0.06, Math.min(avail, gate));
       const atk = 0.006, rel = Math.min(0.06, hold * 0.45);
       g.gain.setValueAtTime(0, t0);
       g.gain.linearRampToValueAtTime(gain, t0 + atk);
       g.gain.setValueAtTime(gain, t0 + Math.max(atk + 0.001, hold - rel));
       g.gain.linearRampToValueAtTime(0, t0 + hold + 0.004);
       src.connect(g); g.connect(master());
-      src.start(t0, onsetOf(buf));
+      src.start(t0, off);
       src.stop(t0 + hold + 0.02);
-      S.scheduled.push(src);
+      S.scheduled.push({ src, g, end: t0 + hold + 0.03 });
     };
     if (S.voice !== 'piano') {
       const kit = KITS[S.voice === 'chengu' ? 'chengu' : 'jennifer'];
       if (kit && kit.list.length) {
-        // 人声样本按半音全覆盖载入（48–83 或 36–81），就近取样本就是同一个音高，
-        // 移调量为 0，音色不会被拉成“小黄人”；八度外或缺失时才由就近样本移调顶上。
-        const p = nearest(kit.list, n.p);
+        const p = pickVocalSample(kit, n.p);
         const b = kit.bufs.get(p);
-        if (b) play(b, Math.pow(2, (n.p - p) / 12), 0.9, durSec * 0.95);
+        if (b) playBuf(b, Math.pow(2, (n.p - p) / 12), 0.9, durSec * 0.95);
       }
     }
     if (S.voice === 'both' || S.voice === 'piano') {
@@ -451,16 +502,16 @@
       if (kit && kit.bufs.size) {
         const p = nearest(kit.list, n.p);
         const b = kit.bufs.get(p);
-        if (b) play(b, Math.pow(2, (n.p - p) / 12), S.voice === 'piano' ? 0.95 : 0.42, durSec + 0.25);
+        if (b) playBuf(b, Math.pow(2, (n.p - p) / 12), S.voice === 'piano' ? 0.95 : 0.42, durSec + 0.25);
       }
     }
   }
 
   function resetDone(fromBeat) {
-    for (const n of S.notes) if (n.s >= fromBeat - 1e-6) n._done = false;
+    for (const n of S.notes) n._done = n.s < fromBeat - 1e-6;
   }
 
-  /* 节拍器：每拍一下，小节第一拍加重 */
+  /* 节拍器：每拍一下，小节第一拍加重，纳入 S.scheduled 以便暂停/拖动时立即停音 */
   function metroClick(at, accent) {
     const ctx = S.ctx;
     if (!ctx) return;
@@ -474,47 +525,60 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
     o.connect(g); g.connect(master());
     o.start(t); o.stop(t + 0.09);
+    S.scheduled.push({ src: o, g, end: t + 0.1 });
+  }
+
+  function stopSched() {
+    if (S.schedTimer) { clearInterval(S.schedTimer); S.schedTimer = 0; }
   }
 
   async function play() {
     if (S.playing) return;
+    const seq = ++S.playSeq;
     const ctx = ensureCtx();
     // 先占位，防止连点两次开两条时间线（会出现两个声音同时响）
     S.playing = true;
     $('#play').textContent = '\u2016';
     try { if (ctx.state !== 'running') await ctx.resume(); } catch (e) { }
-    S.startCtx = ctx.currentTime + 0.25;
+    if (seq !== S.playSeq || !S.playing) return;
     const need = S.voice === 'both' ? ['jennifer', 'piano'] : [S.voice];
     await Promise.all(need.map(loadKit).map(p => Promise.resolve(p).catch(() => null)));
+    if (seq !== S.playSeq || !S.playing) return;
     try { if (ctx.state !== 'running') await ctx.resume(); } catch (e) { }
-    S.startCtx = ctx.currentTime + 0.25;
+    if (seq !== S.playSeq || !S.playing) return;
+    S.startCtx = ctx.currentTime + 0.12;
     S.startBeat = Math.min(S.startBeat, S.totalBeats);
-    S.scheduled = [];
-    S.metroNext = 0;
+    S.metroNext = null;
+    resetDone(S.startBeat);
     S.playing = true;
     $('#play').textContent = '\u2016';
+    stopSched();
+    scheduleTick();
+    S.schedTimer = setInterval(scheduleTick, 25);
     cancelAnimationFrame(S.raf);
-    S.raf = requestAnimationFrame(tick);
+    S.raf = requestAnimationFrame(renderTick);
   }
 
+  /* 仅淡出已排程的播放声部，不静音总输出 MG，避免切速/拖动时吞掉下一音或静音小钢琴 */
   function stopAudio() {
     const ctx = S.ctx, now = ctx ? ctx.currentTime : 0;
-    if (MG) {
+    for (const v of S.scheduled) {
       try {
-        MG.gain.cancelScheduledValues(now);
-        MG.gain.setValueAtTime(MG.gain.value, now);
-        MG.gain.linearRampToValueAtTime(0.0001, now + 0.03);
+        v.g.gain.cancelScheduledValues(now);
+        v.g.gain.setValueAtTime(Math.max(0.0001, v.g.gain.value), now);
+        v.g.gain.linearRampToValueAtTime(0.0001, now + 0.025);
+        v.src.stop(now + 0.03);
       } catch (e) { }
     }
-    for (const s of S.scheduled) { try { s.stop(now + 0.035); } catch (e) { } }
     S.scheduled = [];
-    if (MG) setTimeout(() => { try { MG.gain.cancelScheduledValues(S.ctx.currentTime); MG.gain.setValueAtTime(0.9, S.ctx.currentTime); } catch (e) { } }, 80);
   }
 
   function pause() {
-    const b = Math.min(beatNow(), S.totalBeats);
+    const b = Math.max(0, Math.min(beatNow(), S.totalBeats));
+    S.playSeq++;
     S.playing = false;
     S.startBeat = b;
+    stopSched();
     stopAudio();
     cancelAnimationFrame(S.raf);
     $('#play').textContent = '\u25B6';
@@ -523,23 +587,30 @@
 
   function seekBeat(b) {
     S.startBeat = Math.max(0, Math.min(S.totalBeats, b));
-    S.metroNext = 0;
-    if (S.playing) { stopAudio(); S.startCtx = S.ctx.currentTime + 0.05; resetDone(S.startBeat); }
+    S.metroNext = null;
+    resetDone(S.startBeat);
+    if (S.playing) {
+      stopAudio();
+      S.startCtx = S.ctx.currentTime + 0.05;
+      scheduleTick();
+    }
     render();
   }
 
-  function tick() {
+  /* 独立于 rAF 的 25ms 音频排程器：浏览器切后台标签页也不会中断播放 */
+  function scheduleTick() {
     if (!S.playing) return;
     if (S.ctx && S.ctx.state !== 'running') {
-      S.ctx.resume();
-      S.raf = requestAnimationFrame(tick);
+      S.ctx.resume().catch(() => { });
       return;
     }
-    const beat = beatNow();
-    const until = beat + 0.3 * S.bpm / 60;
+    const audioBeat = audioBeatNow();
+    const until = audioBeat + 0.3 * S.bpm / 60;
     if (S.metro) {
-      if (!(S.metroNext > S.startBeat - 1e-6)) S.metroNext = Math.ceil(S.startBeat - 1e-6);
-      while (S.metroNext <= until + 1e-6) {
+      if (S.metroNext === null || S.metroNext < audioBeat - 0.05) {
+        S.metroNext = Math.ceil(Math.max(0, audioBeat) - 1e-6);
+      }
+      while (S.metroNext <= until + 1e-6 && S.metroNext < S.totalBeats - 1e-6) {
         const at = S.startCtx + (S.metroNext - S.startBeat) * 60 / S.bpm;
         metroClick(at, Math.round(S.metroNext) % S.bpb === 0);
         S.metroNext++;
@@ -547,24 +618,38 @@
     }
     for (const n of S.notes) {
       if (n._done || n.s > until) continue;
-      if (n.s + n.d < beat - 0.02) { n._done = true; continue; }
-      if (n.s < beat - 0.10 && Math.abs(n.s - S.startBeat) > 0.12) continue;
+      if (n.s + n.d < audioBeat - 0.02) { n._done = true; continue; }
+      if (n.s < audioBeat - 0.10 && Math.abs(n.s - S.startBeat) > 0.12) { n._done = true; continue; }
       n._done = true;
       fire(n, S.startCtx + (n.s - S.startBeat) * 60 / S.bpm);
     }
-    if (beat >= S.totalBeats) {
+    if (audioBeat >= S.totalBeats && beatNow() >= S.totalBeats) {
+      S.playSeq++;
       S.playing = false;
       S.startBeat = S.totalBeats;
-      stopAudio();
+      stopSched();
+      cancelAnimationFrame(S.raf);
       $('#play').textContent = '\u25B6';
       render();
+    }
+  }
+
+  function renderTick() {
+    if (!S.playing) return;
+    render();
+    if (beatNow() >= S.totalBeats && audioBeatNow() >= S.totalBeats) {
+      scheduleTick();
       return;
     }
-    render();
-    S.raf = requestAnimationFrame(tick);
+    S.raf = requestAnimationFrame(renderTick);
   }
 
   /* ---------------- 界面 ---------------- */
+  function speedText(bpm) {
+    const ratio = S.piece && S.piece.bpm ? (bpm / S.piece.bpm).toFixed(2) + '\u00d7 \u00b7 ' : '';
+    return ratio + Math.round(V * bpm / 60) + ' px/s';
+  }
+
   function syncHud() {
     $('#title').textContent = S.piece.title;
     $('#sub').textContent = S.piece.no + ' \u00b7 ' + S.piece.meter + ' \u00b7 原速 ' + S.piece.bpm +
@@ -573,7 +658,7 @@
     $('#bpm').value = S.bpm;
     if ($('#bpmn')) $('#bpmn').value = S.bpm;
     if ($('#bpmv')) $('#bpmv').textContent = S.bpm;
-    $('#speed').textContent = Math.round(V * S.bpm / 60) + ' px/s';
+    $('#speed').textContent = speedText(S.bpm);
     document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.m === S.voice));
     document.querySelectorAll('#picks button').forEach(b => b.classList.toggle('on', b.dataset.no === String(S.piece.no)));
   }
@@ -585,13 +670,19 @@
     sel.innerHTML = PITCH_NAMES.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('');
     sel.addEventListener('change', () => {
       S.keyDoPc = +sel.value;
-      S.doPc = S.labelMode === 'key' ? S.keyDoPc : 0;
+      // 主动改 1= 调号时自动切到首调模式，避免操作后毫无变化
+      if (S.labelMode !== 'key') {
+        S.labelMode = 'key';
+        if ($('#mode')) $('#mode').value = 'key';
+      }
+      S.doPc = S.keyDoPc;
       try {
         const m = JSON.parse(localStorage.getItem('smf2.key') || '{}');
-        m[String(S.piece.no)] = S.doPc;
+        if (S.piece) m[String(S.piece.no)] = S.keyDoPc;
+        m.__mode = S.labelMode;
         localStorage.setItem('smf2.key', JSON.stringify(m));
       } catch (e) { }
-      build(); render();
+      build(); syncHud(); render(); notifyState();
     });
   }
 
@@ -627,7 +718,7 @@
     if (mbtn) mbtn.addEventListener('click', () => {
       S.metro = !S.metro;
       paintMetro();
-      S.metroNext = 0;
+      S.metroNext = null;
       try { localStorage.setItem('smf2.metro', S.metro ? '1' : '0'); } catch (e) { }
     });
 
@@ -654,14 +745,17 @@
       if (p0) p0.classList.add('open');
       if (m0) m0.classList.add('open');
     }
-    function setBpm(v, fromSlider) {
+    function setBpm(v) {
       const nv = Math.max(30, Math.min(240, Math.round(+v || S.bpm)));
-      const b = S.playing ? beatNow() : S.startBeat;
+      const ab = S.playing ? audioBeatNow() : S.startBeat;
       S.bpm = nv;
       if (S.playing) {
-        stopAudio(); S.startCtx = S.ctx.currentTime;
-        S.startBeat = Math.min(b, S.totalBeats); resetDone(S.startBeat);
-        S.metroNext = 0;
+        stopAudio();
+        S.startCtx = S.ctx.currentTime;
+        S.startBeat = Math.max(0, Math.min(ab, S.totalBeats));
+        resetDone(S.startBeat);
+        S.metroNext = null;
+        scheduleTick();
       }
       try {
         const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
@@ -669,12 +763,12 @@
         localStorage.setItem('smf2.bpm', JSON.stringify(mem));
       } catch (e) { }
       $('#bpm').value = nv;
-      if ($('#bpmn') && !fromSlider) $('#bpmn').value = nv;
+      if ($('#bpmn')) $('#bpmn').value = nv;
       if ($('#bpmv')) $('#bpmv').textContent = nv;
-      $('#speed').textContent = Math.round(V * nv / 60) + ' px/s';
+      $('#speed').textContent = speedText(nv);
       render();
     }
-    $('#bpm').addEventListener('input', e => setBpm(+e.target.value, true));
+    $('#bpm').addEventListener('input', e => setBpm(+e.target.value));
     if ($('#bpmn')) {
       $('#bpmn').addEventListener('change', e => setBpm(+e.target.value));
       $('#bpmn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
@@ -684,9 +778,15 @@
       const was = S.playing, beat = S.playing ? beatNow() : S.startBeat;
       S.voice = b.dataset.m;
       syncHud();
+      notifyState();
       if (was) {
-        stopAudio(); S.playing = false;
-        S.startBeat = Math.min(beat, S.totalBeats); resetDone(S.startBeat);
+        S.playSeq++;
+        stopSched();
+        stopAudio();
+        cancelAnimationFrame(S.raf);
+        S.playing = false;
+        S.startBeat = Math.max(0, Math.min(beat, S.totalBeats));
+        resetDone(S.startBeat);
         await play();
       }
     }));
@@ -699,7 +799,7 @@
         m.__mode = S.labelMode;
         localStorage.setItem('smf2.key', JSON.stringify(m));
       } catch (err) { }
-      build(); render();
+      build(); syncHud(); render(); notifyState();
     });
     $('#zoom').addEventListener('input', e => { S.scale = +e.target.value; applyScale(); render(); save(); });
     $('#sync').addEventListener('input', e => {
@@ -759,9 +859,12 @@
 
     window.addEventListener('resize', () => { applyScale(); render(); });
     window.addEventListener('keydown', e => {
+      if (e.code === 'Escape' && pad && pad.classList.contains('open')) { openPad(false); return; }
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
-      else if (e.code === 'ArrowRight') seekBeat((S.playing ? beatNow() : S.startBeat) + 1);
-      else if (e.code === 'ArrowLeft') seekBeat((S.playing ? beatNow() : S.startBeat) - 1);
+      else if (e.code === 'ArrowRight' || e.code === 'BracketRight') { e.preventDefault(); seekBeat((S.playing ? beatNow() : S.startBeat) + 1); }
+      else if (e.code === 'ArrowLeft' || e.code === 'BracketLeft') { e.preventDefault(); seekBeat((S.playing ? beatNow() : S.startBeat) - 1); }
     });
   }
 
@@ -795,6 +898,13 @@
     ensure: ensureCtx,
     voice: () => S.voice,
     bpm: () => S.bpm,
+    doPc: () => S.doPc || 0,
+    activeMidi: () => S.activeMidi,
+    subscribe(fn) {
+      if (typeof fn !== 'function') return () => { };
+      SUBS.add(fn);
+      return () => SUBS.delete(fn);
+    },
     kits: () => ({
       piano: (KITS.piano && KITS.piano.list.length) || 0,
       jennifer: (KITS.jennifer && KITS.jennifer.list.length) || 0,
@@ -804,34 +914,38 @@
       const ctx = ensureCtx();
       if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) { } }
       const has = v => !!(KITS[v] && KITS[v].bufs.size);
+      const vocal = S.voice === 'chengu' ? 'chengu' : 'jennifer';
       // 没有任何可发声音源时先等钢琴载入（11 个文件，很快），保证第一次按键就有声
-      if (!has(S.voice) && !has('piano')) await loadKit('piano').catch(() => null);
-      // 其余情况后台补载，不阻塞按键
-      if (S.voice !== 'piano' && !has(S.voice)) loadKit(S.voice === 'chengu' ? 'chengu' : 'jennifer').catch(() => null);
+      if ((S.voice === 'piano' || S.voice === 'both') && !has('piano')) await loadKit('piano').catch(() => null);
+      else if (S.voice !== 'piano' && !has(vocal) && !has('piano')) await loadKit('piano').catch(() => null);
+      // 人声若尚未载入则后台补载，不阻塞本次按键
+      if (S.voice !== 'piano' && !has(vocal)) loadKit(vocal).catch(() => null);
       const d = Math.max(0.08, dur || 1.1);
       const t0 = ctx.currentTime + 0.012;
       const one = (kit, p, gain, gate) => {
         const b = kit && kit.bufs.get(p);
         if (!b) return false;
         const rate = Math.pow(2, (midi - p) / 12);
+        const off = onsetOf(b);
+        const avail = Math.max(0.06, (b.duration - off) / rate);
         const src = ctx.createBufferSource();
         src.buffer = b;
         src.playbackRate.value = rate;
         const g = ctx.createGain();
-        const hold = Math.max(0.08, Math.min(b.duration / rate, gate));
+        const hold = Math.max(0.08, Math.min(avail, gate));
         const atk = 0.005, rel = Math.min(0.12, hold * 0.4);
         g.gain.setValueAtTime(0, t0);
         g.gain.linearRampToValueAtTime(gain, t0 + atk);
         g.gain.setValueAtTime(gain, t0 + Math.max(atk + 0.001, hold - rel));
         g.gain.linearRampToValueAtTime(0, t0 + hold + 0.02);
         src.connect(g); g.connect(master());
-        src.start(t0); src.stop(t0 + hold + 0.05);
+        src.start(t0, off); src.stop(t0 + hold + 0.05);
         return true;
       };
       let ok = false;
       if (S.voice !== 'piano') {
-        const k = KITS[S.voice === 'chengu' ? 'chengu' : 'jennifer'];
-        if (k && k.bufs.size) ok = one(k, nearest(k.list, midi), S.voice === 'both' ? 0.55 : 0.9, d) || ok;
+        const k = KITS[vocal];
+        if (k && k.bufs.size) ok = one(k, pickVocalSample(k, midi), S.voice === 'both' ? 0.55 : 0.9, d) || ok;
       }
       if (S.voice === 'both' && KITS.piano && KITS.piano.bufs.size) {
         ok = one(KITS.piano, nearest(KITS.piano.list, midi), 0.5, d + 0.3) || ok;
