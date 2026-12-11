@@ -1,4 +1,4 @@
-const VERSION = '20261211v7';
+const VERSION = '20261211v16';
 const CACHE_NAME = 'smf2-' + VERSION;
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope).href;
@@ -6,7 +6,7 @@ const versioned = path => path + '?v=' + VERSION;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([
-    index, ...['audio.js', 'player.js', 'keyboard.js'].map(versioned),
+    index, ...['audio.js', 'player.js', 'keyboard.js', 'pitch.js', 'quiz.js'].map(versioned),
     'bravura-subset.otf', 'data/pieces.json', 'data/notes.json', 'data/keys.json',
     versioned('samples/piano.json'), versioned('samples/jennifer.json'),
   ])).then(() => self.skipWaiting()));

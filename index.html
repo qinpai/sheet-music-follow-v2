@@ -12,7 +12,7 @@
   }
   :root{
     --page:#faf6ec; --ink:#2b2b2b; --dim:#8a8175; --line:#d8cdb6;
-    --stamp:#b4472f; --paper:#fffdf7; --edge:#e6ddc9;
+    --stamp:#b4472f; --ok:#43664c; --paper:#fffdf7; --edge:#e6ddc9;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
@@ -22,78 +22,278 @@
     display:flex; flex-direction:column; overflow:hidden;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
   }
-  header{padding:10px 14px 6px; flex:none}
-  .trow{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
-  #title{font-size:20px; font-weight:600; letter-spacing:.02em}
+  header{padding:10px 14px 4px; flex:none}
+  .trow{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .tmeta{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+  .ttools{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-left:auto}
+  #title{font-size:20px; font-weight:600; letter-spacing:.02em; line-height:1.2}
   #sub{font-size:12px; color:var(--dim)}
-  #picks{display:flex; gap:6px; overflow-x:auto; padding:8px 0 2px; scrollbar-width:none}
-  #picks::-webkit-scrollbar{display:none}
-  #picks button{
-    flex:none; font:12px/1 inherit; padding:6px 9px; border-radius:999px;
-    border:1px solid var(--edge); background:var(--paper); color:var(--dim); cursor:pointer;
+  #mastered,.bar-number{font:12px system-ui; color:#496553; fill:var(--dim)}
+  .solctl{display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--dim)}
+  #keyWrap[hidden]{display:none}
+  .solctl select,#maskMode{
+    font:12px/1.2 inherit; background:var(--paper); color:var(--ink);
+    border:1px solid var(--edge); border-radius:16px; padding:4px 8px; min-height:28px; cursor:pointer;
   }
-  #picks button.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+  .picks-bar{display:flex; align-items:center; gap:6px; padding:6px 0 2px}
+  .pnav{
+    flex:none; width:28px; height:28px; border-radius:50%; border:1px solid var(--edge);
+    background:var(--paper); color:var(--dim); font:600 15px/1 inherit; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center;
+  }
+  .pnav:hover{border-color:var(--ink); color:var(--ink)}
+  #picks{display:flex; flex:1 1 auto; gap:6px; overflow-x:auto; padding:1px 0; scrollbar-width:none}
+  #picks::-webkit-scrollbar{display:none}
+  .pick{display:inline-flex; align-items:center; flex:none; border:1px solid var(--edge); border-radius:999px; background:var(--paper)}
+  #picks button{
+    flex:none; font:12px/1 inherit; padding:6px 10px; min-height:28px; border-radius:999px;
+    border:0; background:transparent; color:var(--dim); cursor:pointer;
+  }
+  #picks button.on{background:var(--ink); color:#fff}
+  #picks .mark{padding:5px 9px 5px 7px; min-width:28px; min-height:28px; color:var(--dim)}
+  #picks .mark[data-level="1"]{color:var(--stamp)}
+  #picks .mark[data-level="2"]{color:var(--ok)}
 
-  /* 谱面只占一小行；多出来的高度留给谱面区，符头在纸面里垂直居中 */
+  /* 抽考 / 循环引导 / 等待模式 / 音准自检状态条 */
+  #examBar,#loopBar,#waitBar,#pitchBar{
+    flex:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    margin:0 14px 4px; padding:6px 12px; border-radius:10px;
+    font-size:12px; color:var(--ink);
+  }
+  #examBar[hidden],#loopBar[hidden],#waitBar[hidden],#pitchBar[hidden]{display:none}
+  #examBar,#loopBar{background:rgba(180,71,47,.09); border:1px solid rgba(180,71,47,.28)}
+  #examInfo,#loopHint{font-weight:600; color:var(--stamp)}
+  #waitBar{background:rgba(67,102,76,.09); border:1px solid rgba(67,102,76,.28)}
+  #waitInfo{font-weight:600; color:var(--ok)}
+  #waitFb{font-size:12px; color:var(--dim)}
+  #waitFb[data-kind="ok"]{color:var(--ok); font-weight:600}
+  #waitFb[data-kind="warn"]{color:var(--stamp); font-weight:600}
+  #examBar .eacts,#loopBar .eacts,#waitBar .eacts,#pitchBar .eacts{display:inline-flex; align-items:center; gap:6px; margin-left:auto; flex-wrap:wrap}
+  #examBar button,#loopBar button,#waitBar button,#pitchBar button{
+    font:600 12px/1 inherit; padding:5px 10px; min-height:28px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--edge); background:var(--paper); color:var(--ink);
+  }
+  #examBar #examPlay{background:var(--stamp); border-color:var(--stamp); color:#fff8ef}
+  #waitBar #waitHintBtn[aria-pressed="true"]{background:var(--ok); border-color:var(--ok); color:#fff}
+
+  /* 麦克风音准表盘 */
+  #pitchBar{background:var(--paper); border:1px solid var(--edge); flex-direction:column; align-items:stretch; gap:6px}
+  .pitch-top{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  #pitchSung{font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--ink)}
+  #pitchTarget{font-size:12px; color:var(--dim)}
+  #pitchState{
+    font:700 11px/1 inherit; padding:3px 8px; border-radius:999px;
+    background:#efe7d5; color:var(--dim);
+  }
+  #pitchState[data-state="ok"]{background:rgba(67,102,76,.16); color:var(--ok)}
+  #pitchState[data-state="low"],#pitchState[data-state="high"]{background:rgba(180,71,47,.15); color:var(--stamp)}
+  #pitchOct[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:#fff}
+  #pitchDev{
+    font:11px/1.2 inherit; max-width:160px; background:var(--page); color:var(--ink);
+    border:1px solid var(--edge); border-radius:999px; padding:4px 8px; min-height:26px; cursor:pointer;
+  }
+  #pitchDev[hidden]{display:none}
+  .pitch-lvl{display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--dim)}
+  .pitch-lvl-bar{width:46px; height:6px; border-radius:999px; background:#e8dfcc; overflow:hidden}
+  #pitchLevelFill{height:100%; width:0; background:var(--ok); border-radius:999px; transition:width .05s linear}
+  .pitch-gauge-wrap{display:flex; align-items:center; gap:8px; font:10px ui-monospace,monospace; color:var(--dim)}
+  .pitch-gauge{
+    position:relative; flex:1 1 auto; height:10px; border-radius:999px; background:#ede4d1; overflow:visible;
+  }
+  .pitch-ok-zone{
+    position:absolute; left:15%; width:70%; top:0; bottom:0; border-radius:999px;
+    background:rgba(67,102,76,.18);
+  }
+  .pitch-center{
+    position:absolute; left:50%; top:-2px; bottom:-2px; width:2px; background:rgba(67,102,76,.55); transform:translateX(-50%);
+  }
+  #pitchNeedle{
+    position:absolute; top:50%; left:50%; width:12px; height:12px; border-radius:50%;
+    background:var(--dim); border:2px solid var(--paper); transform:translate(-50%,-50%);
+    transition:left .06s linear, background .08s; box-shadow:0 1px 4px rgba(43,43,43,.28);
+  }
+  #pitchNeedle[data-state="ok"]{background:var(--ok)}
+  #pitchNeedle[data-state="low"],#pitchNeedle[data-state="high"]{background:var(--stamp)}
+  .pitch-foot{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .pitch-foot:empty{display:none}
+  #pitchErr{color:var(--stamp); font-weight:600}
+  #pitchErr[hidden]{display:none}
+  #pitchReport{color:var(--ink); font-weight:500}
+  #pitchFlagWeak{background:rgba(180,71,47,.1); border-color:rgba(180,71,47,.4) !important; color:var(--stamp) !important}
+  #pitchFlagWeak[hidden]{display:none}
+
+  /* 全局小节进度条 */
+  #progbar{
+    flex:none; display:flex; align-items:center; gap:10px;
+    padding:3px 14px 4px; font-size:11px; color:var(--dim);
+  }
+  #progMeta{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--dim); white-space:nowrap; min-width:74px}
+  #progTrack{
+    position:relative; flex:1 1 auto; height:22px; display:flex; align-items:center;
+    cursor:pointer; touch-action:none;
+  }
+  #progRail{
+    position:relative; width:100%; height:5px; border-radius:999px;
+    background:#e8dfcc; overflow:visible;
+  }
+  #progLoop{
+    position:absolute; top:-2px; bottom:-2px; border-radius:999px;
+    background:rgba(180,71,47,.26); border:1px solid rgba(180,71,47,.55);
+    pointer-events:none;
+  }
+  #progFill{
+    position:absolute; left:0; top:0; bottom:0; width:0; border-radius:999px;
+    background:var(--stamp); opacity:.82; pointer-events:none;
+  }
+  #progTicks,#progFlags{position:absolute; inset:0; pointer-events:none}
+  .ptick{position:absolute; top:0; bottom:0; width:1px; background:rgba(43,43,43,.16)}
+  .pflag{
+    position:absolute; top:50%; width:12px; height:12px; padding:0; border:1.5px solid #fffdf7;
+    border-radius:50%; background:var(--stamp); transform:translate(-50%,-50%);
+    cursor:pointer; pointer-events:auto; box-shadow:0 1px 3px rgba(43,43,43,.28);
+  }
+  .pflag:hover{transform:translate(-50%,-50%) scale(1.22)}
+  #progThumb{
+    position:absolute; top:50%; left:0; width:12px; height:12px; border-radius:50%;
+    background:var(--ink); border:2px solid var(--paper); transform:translate(-50%,-50%);
+    box-shadow:0 1px 4px rgba(43,43,43,.32); pointer-events:none;
+  }
+  #progFlagBtn{
+    flex:none; font:600 11px/1 inherit; padding:4px 9px; min-height:24px; border-radius:999px;
+    border:1px solid rgba(180,71,47,.38); background:rgba(180,71,47,.08); color:var(--stamp); cursor:pointer;
+  }
+  #progFlagBtn[hidden]{display:none}
+  .prog-hint{white-space:nowrap; font-size:11px; color:#a2967c}
+
+  /* 谱面舞台 */
   #stage{
-    position:relative; flex:1 1 auto; min-height:190px; margin:6px 0; overflow:hidden;
-    background:var(--paper); border-top:1px solid var(--edge); border-bottom:1px solid var(--edge);
+    position:relative; flex:0 1 auto; min-height:0; margin:auto 14px; overflow:hidden;
+    background:var(--paper); border:1px solid var(--edge); border-radius:10px;
+    box-shadow:0 1px 0 rgba(43,43,43,.04), 0 10px 24px -18px rgba(43,43,43,.45);
     cursor:grab; touch-action:none;
   }
   #stage.drag{cursor:grabbing}
+  #stage.sheet{
+    flex:1 1 0; margin:2px 0 4px; border-left:0; border-right:0; border-radius:0;
+    box-shadow:none; touch-action:pan-y; cursor:pointer;
+  }
   #wrap{
     position:absolute; inset:0; overflow:hidden; will-change:scroll-position;
-    pointer-events:none; display:flex; align-items:center;
+    pointer-events:auto; display:flex; align-items:center;
   }
+  .sheet #wrap{overflow:auto; display:block; scrollbar-gutter:stable}
+  #stage:not(.sheet) #wrap{mask-image:linear-gradient(to right,transparent,var(--ink) 3%,var(--ink) 97%,transparent)}
   #score{display:block; margin:0; flex:0 0 auto}
+  .sheet #score{margin-inline:auto}
   #line{
-    position:absolute; top:0; bottom:0; width:2px; left:22%;
-    background:var(--stamp); box-shadow:0 0 0 1px rgba(180,71,47,.15);
+    position:absolute; top:6px; bottom:auto; width:2px; left:22%;
+    background:linear-gradient(to bottom, var(--stamp) 0%, rgba(180,71,47,.8) 84%, rgba(180,71,47,0) 100%);
+    box-shadow:0 0 0 5px rgba(180,71,47,.07);
     pointer-events:none;
   }
-  #line::before,#line::after{
-    content:''; position:absolute; left:-5px; width:12px; height:12px;
+  #line::before{
+    content:''; position:absolute; left:-4px; top:-5px; width:10px; height:10px;
     background:var(--stamp); border-radius:50%;
   }
-  #line::before{top:-6px}
-  #line::after{bottom:-6px}
+  .sheet #line,#kb[hidden]{display:none}
+  #countBadge:not(:empty){
+    position:absolute; top:8px; right:20px; border-radius:20px;
+    background:var(--stamp); color:#fff; padding:3px 14px; pointer-events:none; font-weight:600;
+  }
 
-  footer{padding:4px 14px 12px; flex:none; display:flex; flex-direction:column; gap:8px}
-  .row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  /* 底部控制区 */
+  footer{padding:4px 14px 10px; flex:none; display:flex; flex-direction:column; gap:7px}
+  .row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
   #play{
-    width:52px; height:52px; border-radius:50%; border:0; background:var(--ink); color:#fff;
+    width:46px; height:46px; border-radius:50%; border:0; background:var(--ink); color:#fff;
     font-size:16px; cursor:pointer; flex:none;
   }
   #play:active{transform:scale(.96)}
   #play.loading{opacity:.72; box-shadow:0 0 0 3px var(--line)}
-  .ctl{display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim)}
-  input[type=range]{width:150px; accent-color:var(--stamp); background:transparent}
-  #bpmn{width:50px; padding:1px 3px; border:1px solid var(--line); border-radius:4px; background:var(--paper); color:var(--ink); font:600 12px ui-monospace,monospace; text-align:center}
-  #bpmv{font:600 13px ui-monospace,monospace; color:var(--ink); min-width:22px; text-align:right}
-  #seg{display:flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden}
+  #restart{
+    width:34px; height:34px; border-radius:50%; border:1px solid var(--edge);
+    background:var(--paper); color:var(--ink); font-size:15px; cursor:pointer; flex:none;
+    display:inline-flex; align-items:center; justify-content:center;
+  }
+  #restart:hover{border-color:var(--ink)}
+  .ctl{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dim)}
+  input[type=range]{width:128px; accent-color:var(--stamp); background:transparent}
+  .bpm-step{
+    display:inline-flex; align-items:center; border:1px solid var(--edge); border-radius:999px;
+    background:var(--paper); overflow:hidden;
+  }
+  .bpm-step button{
+    border:0; background:transparent; color:var(--ink); font:700 14px/1 inherit;
+    width:28px; height:28px; cursor:pointer; padding:0;
+  }
+  .bpm-step button:hover{background:#f0e8d6}
+  #bpmn{
+    width:44px; padding:2px 2px; min-height:26px; border:0; border-left:1px solid var(--edge); border-right:1px solid var(--edge);
+    background:transparent; color:var(--ink); font:600 12px ui-monospace,monospace; text-align:center;
+  }
+  #bpmn::-webkit-inner-spin-button,#bpmn::-webkit-outer-spin-button{-webkit-appearance:none; margin:0}
+  #presets{display:inline-flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden; background:var(--paper)}
+  #presets button{
+    border:0; background:transparent; color:var(--dim); font:600 11px/1 inherit;
+    padding:6px 8px; min-height:28px; cursor:pointer; white-space:nowrap;
+  }
+  #presets button.on{background:var(--ink); color:#fff}
+  #speed{font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--dim); cursor:pointer}
+  #tlabel{font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--dim); margin-left:auto}
+  #seg{display:inline-flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden; background:var(--paper)}
   #seg button{
-    border:0; background:var(--paper); color:var(--dim); font:12px/1 inherit;
-    padding:8px 11px; cursor:pointer;
+    border:0; background:transparent; color:var(--dim); font:12px/1 inherit;
+    padding:7px 11px; min-height:30px; cursor:pointer; white-space:nowrap;
   }
   #seg button.on{background:var(--ink); color:#fff}
-  #tlabel{font:12px ui-monospace,monospace; color:var(--dim); margin-left:auto}
-  details{font-size:12px; color:var(--dim)}
-  details summary{cursor:pointer; outline:none}
+  #mixctl[hidden]{display:none}
+  #mixctl input[type=range]{width:84px}
+  #mixv{font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--ink); min-width:54px}
 
-  /* 音画校准：按钮 + 底部面板 */
-  #syncbtn,#metro{
-    flex:0 0 auto; min-width:86px; white-space:nowrap; height:34px; padding:0 14px;
-    border-radius:999px; cursor:pointer;
-    display:inline-flex; align-items:center; justify-content:center;
-    border:1px solid var(--edge); background:var(--paper); color:var(--ink);
-    font-size:13px; font-weight:600; font-family:inherit;
+  /* 统一胶囊按钮 & 更多设置浮层 */
+  #views{display:inline-flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden; background:var(--paper)}
+  #views button,#examBtn,#quizBtn,#countIn,#loop,#faster,#waitBtn,#micBtn,#metro,#syncbtn,#moreBtn,.kbc button{
+    font:600 12px/1 inherit; cursor:pointer; color:var(--ink); background:var(--paper);
+    border:1px solid var(--edge); border-radius:999px; padding:6px 11px; min-height:30px;
+    display:inline-flex; align-items:center; justify-content:center; white-space:nowrap;
     -webkit-tap-highlight-color:transparent;
   }
-  #metro{min-width:78px; padding:0 12px}
-  #syncbtn.on{background:var(--ink); color:#fff; border-color:var(--ink)}
-  #metro.on{background:var(--stamp); border-color:var(--stamp); color:#fff8ef}
-  #syncmask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.34); display:none}
-  #syncmask.open{display:block}
+  #views button{border:0; border-radius:0; min-height:28px; padding:5px 10px; font-weight:500}
+  #examBtn{border-color:rgba(180,71,47,.42); color:var(--stamp)}
+  #quizBtn{border-color:rgba(67,102,76,.42); color:var(--ok)}
+  #views [aria-pressed=true],#countIn[aria-pressed=true],#loop[aria-pressed=true],
+  #faster[aria-pressed=true],#micBtn[aria-pressed=true],#metro.on{color:#fff8ef; background:var(--stamp); border-color:var(--stamp)}
+  #waitBtn[aria-pressed=true]{color:#fff8ef; background:var(--ok); border-color:var(--ok)}
+  #faster[hidden]{display:none}
+  #moreBtn.on,#syncbtn.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+  .more-wrap{position:relative; margin-left:auto; display:inline-flex}
+  #moreMenu{
+    position:absolute; right:0; bottom:calc(100% + 8px); z-index:48; width:276px;
+    background:var(--paper); border:1px solid var(--edge); border-radius:14px;
+    box-shadow:0 12px 32px rgba(43,43,43,.20); padding:12px; display:flex; flex-direction:column; gap:10px;
+  }
+  #moreMenu[hidden]{display:none}
+  .m-item{display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink)}
+  .m-item b{font-weight:600}
+  .m-zoom{display:flex; align-items:center; gap:6px; flex:1; justify-content:flex-end}
+  .m-zoom input[type=range]{width:104px}
+  #zoomReset{
+    font:600 11px/1 inherit; padding:4px 8px; border-radius:999px; border:1px solid var(--edge);
+    background:var(--page); color:var(--dim); cursor:pointer;
+  }
+  .m-keys{
+    border-top:1px solid var(--edge); padding-top:8px; font-size:11px; color:var(--dim);
+    display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; line-height:1.5;
+  }
+  .m-keys kbd{
+    display:inline-block; padding:0 4px; border-radius:4px; border:1px solid var(--edge);
+    background:var(--page); color:var(--ink); font:600 10px ui-monospace,monospace;
+  }
+  .kbc{position:sticky; left:0}
+
+  /* 音画校准底部面板 & 考前速刷 / 音准可视化报告弹窗 */
+  #syncmask,#quizMask,#prMask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.36); display:none}
+  #syncmask.open,#quizMask.open,#prMask.open{display:block}
   #syncpad{
     position:fixed; left:0; right:0; bottom:0; z-index:60; display:none;
     background:var(--paper); border-top:1px solid var(--edge);
@@ -101,10 +301,10 @@
     padding:14px 16px calc(16px + env(safe-area-inset-bottom));
   }
   #syncpad.open{display:block}
-  #syncpad .hd{display:flex; align-items:center; gap:10px; margin:0 0 4px}
-  #syncpad .hd b{font-size:16px; font-weight:600; font-family:inherit; line-height:1.2}
+  #syncpad .hd,#quizDialog .hd,#prDialog .hd{display:flex; align-items:center; gap:8px; margin:0 0 6px}
+  #syncpad .hd b,#quizDialog .hd b,#prDialog .hd b{font-size:16px; font-weight:600; font-family:inherit; line-height:1.2}
   #syncpad .hd em{font-size:15px; font-weight:600; font-family:ui-monospace,monospace; color:var(--stamp); font-style:normal; margin-left:2px}
-  #syncpad .x{margin-left:auto; width:40px; height:40px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
+  #syncpad .x,#quizDialog .x,#prDialog .x{margin-left:auto; width:36px; height:36px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
   #syncpad .sub{font-size:12px; color:var(--dim); margin:2px 0 10px}
   #syncpad input[type=range]{width:100%; height:34px}
   #syncpad .acts{display:flex; gap:10px; margin-top:10px}
@@ -116,105 +316,367 @@
   }
   #syncpad .big.ghost{background:var(--paper); color:var(--ink); border-color:var(--edge)}
   #syncpad .big:active{transform:scale(.985)}
-  .hint{font-size:12px; color:var(--dim); line-height:1.6}
+
+  #quizDialog{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:62; display:none;
+    width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 28px); overflow:auto;
+    background:var(--paper); border:1px solid var(--edge); border-radius:16px;
+    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px 16px;
+  }
+  #quizDialog.open{display:block}
+  .qbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px}
+  .qseg{display:inline-flex; border:1px solid var(--edge); border-radius:999px; overflow:hidden; background:var(--page)}
+  .qseg button{border:0; background:transparent; color:var(--dim); font:600 12px/1 inherit; padding:6px 10px; cursor:pointer}
+  .qseg button.on{background:var(--ink); color:#fff}
+  .qstats{display:flex; align-items:center; gap:10px; font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--dim); margin-bottom:8px}
+  #quizTimer{margin-left:auto; color:var(--stamp)}
+  .qcard{
+    background:var(--page); border:1px solid var(--edge); border-radius:12px;
+    padding:8px; display:flex; flex-direction:column; align-items:center; gap:6px; margin-bottom:10px;
+  }
+  #quizSvg{width:260px; height:132px; display:block}
+  #quizSvg .q-mystery{font:700 28px Georgia,serif; fill:var(--dim); text-anchor:middle}
+  #quizSvg .q-ans{font:700 15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; fill:var(--ink); text-anchor:middle}
+  #quizSvg .q-ok{fill:var(--ok); stroke:var(--ok)}
+  #quizSvg .q-err{fill:var(--stamp); stroke:var(--stamp)}
+  #quizEarCtrls{display:flex; gap:8px}
+  #quizEarCtrls[hidden]{display:none}
+  #quizEarCtrls button{
+    font:600 12px/1 inherit; padding:6px 12px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--edge); background:var(--paper); color:var(--ink);
+  }
+  #quizFb{text-align:center; font-size:13px; color:var(--dim); min-height:20px; margin-bottom:10px}
+  #quizFb[data-kind="ok"]{color:var(--ok); font-weight:600}
+  #quizFb[data-kind="err"]{color:var(--stamp); font-weight:600}
+  #quizChoices{display:grid; grid-template-columns:repeat(7,1fr); gap:6px}
+  #quizChoices button{
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    padding:10px 2px; border-radius:10px; border:1px solid var(--edge); background:var(--page);
+    color:var(--ink); cursor:pointer; transition:background .08s, border-color .08s;
+  }
+  #quizChoices button:hover{border-color:var(--ink)}
+  #quizChoices button b{font-size:14px}
+  #quizChoices button em{font:600 10px ui-monospace,monospace; font-style:normal; color:var(--dim)}
+  #quizChoices button.ok{background:var(--ok); border-color:var(--ok); color:#fff}
+  #quizChoices button.ok em{color:#dce8df}
+  #quizChoices button.err{background:var(--stamp); border-color:var(--stamp); color:#fff}
+  #quizChoices button.err em{color:#f7d9cf}
+  #quizSummary{text-align:center; padding:12px 4px}
+  #quizSummary[hidden],#quizBody[hidden]{display:none}
+  #quizStatLine{font-size:14px; font-weight:600; margin:0 0 6px}
+  #quizWeakLine{font-size:12px; color:var(--dim); margin:0 0 14px}
+  #quizAgain{
+    padding:9px 22px; border-radius:999px; border:0; background:var(--stamp); color:#fff8ef;
+    font:600 13px/1 inherit; cursor:pointer;
+  }
+
+  /* 音准可视化报告弹窗 */
+  #prDialog{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:62; display:none;
+    width:min(580px, calc(100vw - 24px)); max-height:calc(100vh - 28px); overflow:auto;
+    background:var(--paper); border:1px solid var(--edge); border-radius:16px;
+    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px 16px;
+  }
+  #prDialog.open{display:block}
+  #prEmpty{padding:24px 8px; text-align:center; font-size:13px; color:var(--dim); line-height:1.7}
+  #prEmpty[hidden],#prContent[hidden]{display:none}
+  .pr-kpis{display:grid; grid-template-columns:1.15fr 1fr 1fr; gap:8px; margin-bottom:12px}
+  .pr-kpi{
+    background:var(--page); border:1px solid var(--edge); border-radius:12px; padding:10px;
+    display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:2px;
+  }
+  .pr-kpi-ring{flex-direction:row; gap:8px; text-align:left; padding:6px 10px}
+  #prRing{width:76px; height:76px; flex:none}
+  .pr-ring-num{font:700 17px ui-monospace,SFMono-Regular,Menlo,monospace}
+  .pr-kpi-lbl{font-size:11px; color:var(--dim)}
+  .pr-kpi-val{font-size:15px; font-weight:700; color:var(--ink)}
+  .pr-kpi-sub{font-size:11px; color:var(--dim)}
+  .pr-sec-hd{display:flex; align-items:baseline; justify-content:space-between; font-size:12px; font-weight:600; color:var(--ink); margin:8px 0 6px}
+  .pr-sec-hd span{font-weight:400; font-size:11px; color:var(--dim)}
+  .pr-chart-box{background:var(--page); border:1px solid var(--edge); border-radius:12px; padding:6px 4px 2px}
+  #prCurve{width:100%; height:auto; display:block}
+  .pr-axis{font:10px ui-monospace,SFMono-Regular,Menlo,monospace; fill:var(--dim)}
+  .pr-dot{cursor:pointer; transition:r .1s}
+  .pr-dot:hover{r:6.5}
+  #prHeatmap{display:grid; grid-template-columns:repeat(auto-fill, minmax(54px, 1fr)); gap:6px; margin-bottom:12px}
+  .pr-bar-tile{
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    padding:6px 4px; border-radius:8px; border:1px solid var(--edge); background:var(--page); cursor:pointer;
+  }
+  .pr-bar-tile b{font:700 12px ui-monospace,monospace; color:var(--ink)}
+  .pr-bar-tile em{font:600 10px ui-monospace,monospace; font-style:normal; color:var(--dim)}
+  .pr-bar-tile[data-state="ok"]{background:rgba(67,102,76,.12); border-color:rgba(67,102,76,.35)}
+  .pr-bar-tile[data-state="ok"] b,.pr-bar-tile[data-state="ok"] em{color:var(--ok)}
+  .pr-bar-tile[data-state="warn"]{background:rgba(183,121,31,.13); border-color:rgba(183,121,31,.4)}
+  .pr-bar-tile[data-state="warn"] b,.pr-bar-tile[data-state="warn"] em{color:#8f5d12}
+  .pr-bar-tile[data-state="bad"]{background:rgba(180,71,47,.13); border-color:rgba(180,71,47,.42)}
+  .pr-bar-tile[data-state="bad"] b,.pr-bar-tile[data-state="bad"] em{color:var(--stamp)}
+  #prAdvice{display:flex; flex-direction:column; gap:7px; margin-bottom:12px}
+  .pr-adv-item{
+    display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+    padding:9px 11px; border-radius:10px; border:1px solid var(--edge); background:var(--page);
+    font-size:12px; line-height:1.5; color:var(--ink);
+  }
+  .pr-adv-item[data-kind="ok"]{background:rgba(67,102,76,.10); border-color:rgba(67,102,76,.32)}
+  .pr-adv-item[data-kind="warn"]{background:rgba(183,121,31,.09); border-color:rgba(183,121,31,.32)}
+  .pr-adv-item[data-kind="err"]{background:rgba(180,71,47,.09); border-color:rgba(180,71,47,.32)}
+  .pr-adv-body{flex:1 1 260px; display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
+  .pr-adv-tag{
+    flex:none; font:700 11px/1 inherit; padding:3px 7px; border-radius:999px;
+    background:rgba(43,43,43,.08); color:var(--ink);
+  }
+  .pr-adv-item[data-kind="ok"] .pr-adv-tag{background:rgba(67,102,76,.18); color:var(--ok)}
+  .pr-adv-item[data-kind="warn"] .pr-adv-tag{background:rgba(183,121,31,.18); color:#8f5d12}
+  .pr-adv-item[data-kind="err"] .pr-adv-tag{background:rgba(180,71,47,.16); color:var(--stamp)}
+  .pr-adv-acts{display:inline-flex; gap:6px; flex-wrap:wrap; margin-left:auto}
+  .pr-adv-acts button{
+    font:600 11px/1 inherit; padding:6px 10px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--edge); background:var(--paper); color:var(--ink); white-space:nowrap;
+  }
+  .pr-adv-acts button:hover{border-color:var(--stamp); color:var(--stamp)}
+  .pr-acts{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
+  .pr-acts button{
+    font:600 12px/1 inherit; padding:8px 14px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--edge); background:var(--page); color:var(--ink);
+  }
+  .pr-acts #prLoopWorst{background:var(--stamp); border-color:var(--stamp); color:#fff8ef}
+  .pr-acts #prFlagBtn{border-color:rgba(180,71,47,.42); color:var(--stamp)}
+  .pr-acts button[hidden]{display:none}
+  @media (max-width:520px){.pr-kpis{grid-template-columns:1fr}.pr-kpi-ring{justify-content:center}}
+  .hint{font-size:12px; color:var(--dim); line-height:1.5}
+
+  /* SVG 谱面样式（唱名字体放大至 15px） */
   #score .on{stroke:var(--stamp)}
   #score .head.on{fill:var(--stamp)}
   #score .head.hollow.on{fill:#fff;stroke:var(--stamp)}
   #score .stem.on,#score .beam.on,#score .ledger.on{stroke:var(--stamp)}
   #score .flag.on,#score .head.whole.on{fill:var(--stamp);stroke:none}
   #score .dot.on,#score .acc.on{fill:var(--stamp)}
-  #score .lyr.on{fill:var(--stamp)}
+  #score .lyr.on{fill:var(--stamp); font-weight:700}
   #score .od{fill:#111}
   #score .od.on{fill:var(--stamp)}
 
-  /* SVG 排版 */
-  .staff{stroke:#3a3a3a; stroke-width:1}
-  .ledger{stroke:#3a3a3a; stroke-width:1}
-  .bar{stroke:#3a3a3a; stroke-width:1}
-  .bar-thin{stroke:#3a3a3a; stroke-width:1}
+  .staff,.ledger,.bar,.bar-thin{stroke:#3a3a3a; stroke-width:1}
   .bar-thick{stroke:#3a3a3a; stroke-width:3.4}
   .head{fill:#111}
   .head.hollow{fill:var(--paper); stroke:#111; stroke-width:1.9}
-  .head.whole{font:52px Bravura;text-anchor:middle}
-  .whole-mask{fill:var(--paper);pointer-events:none}
+  .head.whole{font:52px Bravura; text-anchor:middle}
+  .whole-mask{fill:var(--paper); pointer-events:none}
   .stem{stroke:#111; stroke-width:1.5; stroke-linecap:round}
   .beam{stroke:#111; stroke-width:5; stroke-linecap:butt}
-  .flag{font:52px Bravura;fill:#111}
+  .flag{font:52px Bravura; fill:#111}
   .dot{fill:#111}
-  .acc{font:16px serif; fill:#111}
   .clef{font-family:'Bravura',serif; font-size:52px; fill:#222}
-  .lyr{font:12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; fill:var(--dim); text-anchor:middle; user-select:none}
-  .rest{font:20px serif; fill:#555; text-anchor:middle}
-
-  @media (max-width:520px){
-    #title{font-size:18px}
-    input[type=range]{width:110px}
-    #tlabel{display:none}
-    .hint{font-size:11px}
-    #play{width:46px;height:46px}
-  }
-
-  #views{display:inline-flex;border:1px solid var(--edge);border-radius:20px;overflow:hidden}
-  #views button,#countIn,#loop,#maskMode,.kbc button{font:inherit;font-size:12px;cursor:pointer;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:18px;padding:5px 10px}
-  #views button{border:0;border-radius:0}
-  #views [aria-pressed=true],#countIn[aria-pressed=true],#loop[aria-pressed=true]{color:white;background:var(--stamp)}
-  #mastered,.bar-number{font:12px system-ui;color:#496553;fill:var(--dim)}
-  .pick{display:inline-flex;align-items:center;flex:none;border:1px solid var(--edge);border-radius:20px;background:var(--paper)}
-  #picks .pick button{border:0}
-  #picks .mark{padding:5px 8px;color:var(--dim)}
-  #picks .mark[data-level="1"]{color:var(--stamp)}
-  #picks .mark[data-level="2"]{color:#43664c}
-  #stage{flex:0 1 auto;min-height:0;margin:auto 0}
-  #wrap{pointer-events:auto}
-  #stage.sheet{flex:1 1 0;margin:5px 0;touch-action:pan-y;cursor:pointer}
-  .sheet #wrap{overflow:auto;display:block;scrollbar-gutter:stable}
-  #stage:not(.sheet) #wrap{mask-image:linear-gradient(to right,transparent,var(--ink) 3%,var(--ink) 97%,transparent)}
-  .sheet #score{margin-inline:auto}.kbc{position:sticky;left:0}
-  .sheet #line,#kb[hidden]{display:none}
-  .acc,.rest,.meter{font:52px Bravura;fill:var(--ink)}
-  .weak{stroke:var(--line);stroke-dasharray:2 5;opacity:.55}
-  .loop-area{fill:transparent}.loop-area.selected{fill:#b4472f16}
-  .cursor{stroke:var(--stamp);stroke-width:1.7;pointer-events:none}
+  .acc,.rest,.meter{font:52px Bravura; fill:var(--ink)}
+  .rest{fill:#555; text-anchor:middle}
+  .lyr{font:500 15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; fill:#524a3f; text-anchor:middle; user-select:none}
+  .od{fill:#222}
+  .weak{stroke:var(--line); stroke-dasharray:2 5; opacity:.55}
+  .loop-area{fill:transparent; transition:fill .1s}
+  .loop-area.selected{fill:rgba(180,71,47,.11)}
+  #score.picking-loop .loop-area:hover{fill:rgba(180,71,47,.14); cursor:crosshair}
+  .loop-edge{stroke:var(--stamp); stroke-width:2; stroke-dasharray:4 3; pointer-events:none}
+  .cursor-band{fill:rgba(180,71,47,.10); pointer-events:none}
+  .cursor-line{stroke:var(--stamp); stroke-width:1.6; opacity:.78; pointer-events:none}
+  .cursor-tip{fill:var(--stamp); pointer-events:none}
+  .bar-head{cursor:pointer}
+  .bar-flag-hit{fill:transparent}
+  .bar-head:hover .bar-number{fill:var(--stamp); font-weight:600}
+  .bar-flag{fill:var(--stamp); opacity:0; transition:opacity .12s; pointer-events:none}
+  .bar-head.flagged .bar-flag{opacity:1}
+  .bar-head.flagged .bar-number{fill:var(--stamp); font-weight:700}
   #score .staff,#score .weak{pointer-events:none}
   #score .head.hollow,#score .head.whole{pointer-events:all}
-  #score[data-mask="exam"] :is(.lyr,.od),#score[data-mask="reveal"] .future:not(.peek){opacity:0}
-  #countBadge:not(:empty){position:absolute;top:8px;right:20px;border-radius:20px;background:var(--stamp);color:white;padding:3px 14px;pointer-events:none}
-  @media(max-width:639px){header,footer{padding:5px 8px}.trow,.row{gap:5px}.hint{display:none}#speed{display:none}footer{gap:4px}input[type=range]{width:74px}}
+  [data-mask="exam"] :is(.lyr,.od),#score[data-mask="reveal"] .future:not(.peek){opacity:0}
+
+  @media (max-width:639px){
+    header{padding:6px 10px 2px}
+    footer{padding:4px 10px 8px; gap:6px}
+    .trow,.row{gap:5px}
+    .ttools{margin-left:0; width:100%}
+    .solctl select,#maskMode{padding:3px 6px; font-size:11px; min-height:26px}
+    #views button{padding:4px 8px; font-size:11px; min-height:26px}
+    #examBtn,#quizBtn{padding:4px 9px; font-size:11px; min-height:26px}
+    #title{font-size:18px}
+    #examBar,#loopBar,#waitBar,#pitchBar{margin:0 10px 4px; padding:6px 10px}
+    #progbar{padding:2px 10px 4px; gap:8px}
+    .prog-hint{display:none}
+    #stage:not(.sheet){margin:auto 10px}
+    #play{width:40px; height:40px; font-size:14px}
+    #restart{width:30px; height:30px; font-size:13px}
+    #bpm{display:none}
+    #mixctl input[type=range]{width:66px}
+    #speed,#tlabel{font-size:11px}
+    .more-wrap{margin-left:0}
+    #moreMenu{right:auto; left:0; width:min(276px, calc(100vw - 20px))}
+    #quizChoices{gap:4px}
+    #quizChoices button b{font-size:12px}
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="trow"><span id="title"></span><span id="mastered"></span><span id="sub"></span><label style="margin-left:auto;font-size:12px;color:var(--dim)">唱名 <select id="mode" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"><option value="fixed">固定</option><option value="key">首调</option></select> 1=<select id="key" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"></select></label><select id="maskMode" aria-label="唱名遮罩"><option value="all">全显</option><option value="reveal">走到再现</option><option value="exam">纯谱模考</option></select><span id="views"><button data-view="sheet">乐谱</button><button data-view="scroll">滚动</button></span></div>
-  <div id="picks"></div>
+  <div class="trow">
+    <div class="tmeta">
+      <span id="title"></span>
+      <span id="mastered"></span>
+      <span id="sub"></span>
+    </div>
+    <div class="ttools">
+      <label class="solctl">唱名 <select id="mode"><option value="fixed">固定</option><option value="key">首调</option></select><span id="keyWrap" hidden> 1=<select id="key"></select></span></label>
+      <select id="maskMode" aria-label="唱名遮罩"><option value="all">全显</option><option value="reveal">走到再现</option><option value="exam">纯谱模考</option></select>
+      <span id="views"><button type="button" data-view="sheet">乐谱</button><button type="button" data-view="scroll">滚动</button></span>
+      <button id="examBtn" type="button" title="从考曲随机抽题，切入纯谱模考与原速">随机抽考</button>
+      <button id="quizBtn" type="button" title="考前 1 分钟识谱与听音速刷小测">考前速刷</button>
+    </div>
+  </div>
+  <div class="picks-bar">
+    <button id="prevPiece" class="pnav" type="button" aria-label="上一首" title="上一首（Alt+←）">‹</button>
+    <div id="picks"></div>
+    <button id="nextPiece" class="pnav" type="button" aria-label="下一首" title="下一首（Alt+→）">›</button>
+  </div>
 </header>
+
+<div id="examBar" hidden>
+  <span id="examInfo"></span>
+  <div class="eacts">
+    <button id="examPlay" type="button">开始视唱</button>
+    <button id="examPeek" type="button">核对唱名</button>
+    <button id="examNext" type="button">换一题</button>
+    <button id="examExit" type="button">退出抽考</button>
+  </div>
+</div>
+
+<div id="loopBar" hidden>
+  <span id="loopHint">请点选循环起始小节（同一小节点两次可单小节循环）</span>
+  <div class="eacts">
+    <button id="loopCancel" type="button">取消选区</button>
+  </div>
+</div>
+
+<div id="waitBar" hidden>
+  <span id="waitInfo">跟弹等待</span>
+  <span id="waitFb"></span>
+  <div class="eacts">
+    <button id="waitHintBtn" type="button" aria-pressed="true">琴键提示：开</button>
+    <button id="waitSkip" type="button">跳过此音</button>
+    <button id="waitRestart" type="button">重头开始</button>
+    <button id="waitExit" type="button">退出等待</button>
+  </div>
+</div>
+
+<div id="pitchBar" hidden>
+  <div class="pitch-top">
+    <span id="pitchSung">请唱出音高…</span>
+    <span id="pitchState" data-state="idle">聆听中</span>
+    <span class="pitch-lvl" title="实时麦克风输入音量">音量<span class="pitch-lvl-bar"><span id="pitchLevelFill"></span></span></span>
+    <span id="pitchTarget"></span>
+    <div class="eacts">
+      <select id="pitchDev" aria-label="选择麦克风设备" hidden></select>
+      <button id="pitchRefBtn" type="button" title="播放当前目标基准音（自由校音时播主音 do）">听基准音</button>
+      <button id="pitchOct" type="button" aria-pressed="true" title="忽略八度差异，适配男女声音域">忽略八度：开</button>
+      <button id="pitchReportBtn" type="button">音准报告</button>
+      <button id="pitchClose" type="button">关闭</button>
+    </div>
+  </div>
+  <div class="pitch-gauge-wrap">
+    <span>-50¢</span>
+    <div class="pitch-gauge">
+      <div class="pitch-ok-zone"></div>
+      <div class="pitch-center"></div>
+      <div id="pitchNeedle" data-state="idle"></div>
+    </div>
+    <span>+50¢</span>
+  </div>
+  <div class="pitch-foot">
+    <span id="pitchErr" hidden></span>
+    <span id="pitchReport"></span>
+    <button id="pitchFlagWeak" type="button" hidden>一键标为易错</button>
+  </div>
+</div>
+
+<div id="progbar" aria-label="小节进度">
+  <span id="progMeta">第 1 / 1 小节</span>
+  <div id="progTrack" title="点击或拖动进度条跳转小节">
+    <div id="progRail">
+      <div id="progLoop" hidden></div>
+      <div id="progFill"></div>
+      <div id="progTicks"></div>
+      <div id="progFlags"></div>
+      <div id="progThumb"></div>
+    </div>
+  </div>
+  <button id="progFlagBtn" type="button" hidden>易错 0 · 跳转</button>
+  <span class="prog-hint">点小节号标易错</span>
+</div>
 
 <div id="stage">
   <div id="wrap"><svg id="score" xmlns="http://www.w3.org/2000/svg"></svg></div>
   <output id="countBadge"></output><div id="line"></div>
 </div>
 
-  <section id="keys" aria-label="小钢琴">
+<section id="keys" aria-label="小钢琴">
   <div class="kb" id="kb"></div>
 </section>
 
 <footer>
   <div class="row">
-    <button id="play">▶</button>
-    <div class="ctl">BPM <input id="bpm" type="range" min="30" max="240" step="1"><input id="bpmn" type="number" min="30" max="240" step="1" value="100"></div>
-    <div class="ctl" id="speed">—</div>
+    <button id="play" type="button" aria-label="播放或暂停" title="播放 / 暂停（空格）">▶</button>
+    <button id="restart" type="button" aria-label="重头定位" title="回到开头或循环起点（R）">↺</button>
+    <div class="ctl">BPM
+      <span class="bpm-step">
+        <button id="bpmDown" type="button" aria-label="减速 5 BPM" title="减 5 BPM">−</button>
+        <input id="bpmn" type="number" min="30" max="240" step="1" value="100" title="双击恢复原速">
+        <button id="bpmUp" type="button" aria-label="加速 5 BPM" title="加 5 BPM">+</button>
+      </span>
+      <input id="bpm" type="range" min="30" max="240" step="1">
+    </div>
+    <span id="presets" aria-label="快捷倍速">
+      <button type="button" data-rate="0.75">0.75×</button>
+      <button type="button" data-rate="1">原速</button>
+      <button type="button" data-rate="1.25">1.25×</button>
+    </span>
+    <div class="ctl" id="speed" title="双击恢复原速">—</div>
     <span id="tlabel">0:00.0</span>
   </div>
   <div class="row">
     <div id="seg">
-      <button data-m="piano">钢琴</button>
-      <button data-m="jennifer">人声</button>
-      <button data-m="both">钢琴+人声</button>
+      <button type="button" data-m="piano">钢琴</button>
+      <button type="button" data-m="jennifer">人声</button>
+      <button type="button" data-m="both">钢琴+人声</button>
     </div>
-    <div class="ctl">缩放 <input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"></div>
-    <button id="countIn">预备拍</button><button id="loop">循环</button><label class="ctl"><input id="faster" type="checkbox" disabled>渐进 +5</label><button id="metro" type="button" aria-pressed="false">节拍器</button>
-    <button id="syncbtn" type="button">音画校准</button>
+    <div class="ctl" id="mixctl" hidden>混音 <input id="mix" type="range" min="0" max="100" step="2" value="58"><span id="mixv">人声 58%</span></div>
+    <button id="loop" type="button" title="框选 A-B 小节区间循环练习">循环</button>
+    <button id="faster" type="button" aria-pressed="false" hidden title="循环区间每完整练完一遍自动 +5 BPM">渐进 +5</button>
+    <button id="waitBtn" type="button" aria-pressed="false" title="走到每个音符自动暂停，弹对键或唱准音才推进">跟弹</button>
+    <button id="micBtn" type="button" aria-pressed="false" title="本地麦克风实时音准指针与可视化报告">测音准</button>
+    <button id="metro" type="button" aria-pressed="false">节拍器</button>
+    <span class="more-wrap">
+      <button id="moreBtn" type="button" aria-expanded="false">⚙ 设置</button>
+      <div id="moreMenu" hidden>
+        <div class="m-item">
+          <b>谱面缩放</b>
+          <span class="m-zoom"><input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"><button id="zoomReset" type="button">100%</button></span>
+        </div>
+        <div class="m-item">
+          <b>起唱预备拍（含定音 do）</b>
+          <button id="countIn" type="button">预备拍</button>
+        </div>
+        <div class="m-item">
+          <b>蓝牙 / 音画偏移校准</b>
+          <button id="syncbtn" type="button">音画校准</button>
+        </div>
+        <div class="m-keys">
+          <span><kbd>Space</kbd> 播放/暂停</span>
+          <span><kbd>R</kbd> 回到开头</span>
+          <span><kbd>←</kbd>/<kbd>→</kbd> 前后一拍</span>
+          <span><kbd>Alt+←/→</kbd> 切换考曲</span>
+          <span><kbd>A–;</kbd> / <kbd>W–P</kbd> 弹小钢琴</span>
+          <span><kbd>Esc</kbd> 关闭浮层</span>
+        </div>
+      </div>
+    </span>
   </div>
-  <div class="hint">点音符试听，点空白定位。滚动视图可左右拖动。空格播放/暂停，←/→ 或 [/] 前后一拍。</div>
 </footer>
 
 <div id="syncmask"></div>
@@ -229,14 +691,91 @@
   <div class="hint" style="margin-top:10px">一边播放一边拖这条滑杆，边听边看，音符与红线对齐就停手。没有标准值，凭感觉调即可，调好会自动记住。</div>
 </div>
 
+<div id="quizMask"></div>
+<div id="quizDialog" role="dialog" aria-label="考前 1 分钟速刷小测">
+  <div class="hd"><b>考前 1 分钟速刷</b><button class="x" id="quizClose" type="button" aria-label="关闭">×</button></div>
+  <div class="qbar">
+    <span class="qseg" id="quizModes">
+      <button type="button" data-qmode="sight" class="on">识谱速刷</button>
+      <button type="button" data-qmode="ear">听音辨音</button>
+    </span>
+    <span class="qseg" id="quizSprints">
+      <button type="button" data-qsprint="ten" class="on">10 题</button>
+      <button type="button" data-qsprint="timed">60 秒</button>
+    </span>
+  </div>
+  <div id="quizBody">
+    <div class="qstats">
+      <span id="quizProg">第 1 / 10 题</span>
+      <span id="quizScore">正确 0</span>
+      <span id="quizTimer" hidden>60s</span>
+    </div>
+    <div class="qcard">
+      <svg id="quizSvg" viewBox="0 0 260 132" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="quizEarCtrls" hidden>
+        <button id="quizRefDo" type="button">听主音 do</button>
+        <button id="quizReplay" type="button">重听本题</button>
+      </div>
+    </div>
+    <div id="quizFb"></div>
+    <div id="quizChoices"></div>
+  </div>
+  <div id="quizSummary" hidden>
+    <p id="quizStatLine"></p>
+    <p id="quizWeakLine"></p>
+    <button id="quizAgain" type="button">再来一轮</button>
+  </div>
+</div>
+
+<div id="prMask"></div>
+<div id="prDialog" role="dialog" aria-label="音准可视化报告">
+  <div class="hd"><b id="prTitle">音准可视化报告</b><button class="x" id="prClose" type="button" aria-label="关闭">×</button></div>
+  <div id="prEmpty" hidden>
+    尚无本次跟唱记录。<br>
+    打开「音准自检」后点击 ▶ 跟唱一段（建议戴耳机），唱完自动生成音准曲线与小节热力图。
+  </div>
+  <div id="prContent" hidden>
+    <div class="pr-kpis">
+      <div class="pr-kpi pr-kpi-ring">
+        <svg id="prRing" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div>
+          <div class="pr-kpi-lbl">音准命中率</div>
+          <div class="pr-kpi-sub" id="prHitSub">0 / 0 音命中</div>
+        </div>
+      </div>
+      <div class="pr-kpi">
+        <div class="pr-kpi-lbl">平均偏差</div>
+        <div class="pr-kpi-val" id="prBiasVal">±0¢</div>
+        <div class="pr-kpi-sub" id="prBiasSub">整体稳定</div>
+      </div>
+      <div class="pr-kpi">
+        <div class="pr-kpi-lbl">薄弱小节</div>
+        <div class="pr-kpi-val" id="prWeakVal">0 个小节</div>
+        <div class="pr-kpi-sub" id="prWeakSub">—</div>
+      </div>
+    </div>
+    <div class="pr-sec-hd">逐音音分曲线<span>绿带为 ±35¢ 精准区（±45¢ 内计命中）· 点击音点定位</span></div>
+    <div class="pr-chart-box"><svg id="prCurve" viewBox="0 0 500 148" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div class="pr-sec-hd">小节音准热力图<span>显示最偏音误差 · 点击任意小节直接跳转</span></div>
+    <div id="prHeatmap"></div>
+    <div class="pr-sec-hd">针对性练唱建议<span>按本次数据自动诊断</span></div>
+    <div id="prAdvice"></div>
+    <div class="pr-acts">
+      <button id="prFlagBtn" type="button" hidden>一键标为易错</button>
+      <button id="prLoopWorst" type="button" hidden>循环重练最弱小节</button>
+    </div>
+  </div>
+</div>
+
 <script>
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=20261211v7').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=20261211v16').catch(() => {});
   }
 </script>
-<script src="audio.js?v=20261211v7"></script>
-<script src="player.js?v=20261211v7"></script>
-<script src="keyboard.js?v=20261211v7"></script>
+<script src="audio.js?v=20261211v16"></script>
+<script src="player.js?v=20261211v16"></script>
+<script src="keyboard.js?v=20261211v16"></script>
+<script src="pitch.js?v=20261211v16"></script>
+<script src="quiz.js?v=20261211v16"></script>
 </body>
 </html>
-

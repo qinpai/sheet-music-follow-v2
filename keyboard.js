@@ -40,8 +40,12 @@
   var CSS = [
     '#keys{position:relative;flex:none;padding:5px 12px 9px;background:var(--page);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}',
     '#keys::-webkit-scrollbar{display:none}',
-    '#keys .kbc{display:flex;align-items:baseline;gap:8px;line-height:1;margin:0 0 5px}',
+    '#keys .kbc{display:flex;align-items:center;gap:6px;line-height:1;margin:0 0 5px;min-height:26px}',
     '#keys .kbt{font:11px/1 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--dim);letter-spacing:.02em;white-space:nowrap}',
+    '#keys .kb-octs{display:none;align-items:center;gap:4px}',
+    '#keys.scrollable .kb-octs{display:inline-flex}',
+    '#keys .kb-octs button{padding:3px 7px;min-height:24px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border-radius:999px;border:1px solid var(--edge);background:var(--paper);color:var(--dim);cursor:pointer}',
+    '#keys .kb-octs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}',
     '#keys .kbr{margin-left:auto;font:10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#a2967c;white-space:nowrap}',
     '.kb{position:relative;display:flex;flex-wrap:nowrap;flex:none;min-width:0;height:136px;background:#E7DFCC;',
     '  border:1px solid var(--line);border-radius:7px;overflow:hidden;-webkit-tap-highlight-color:transparent;',
@@ -54,6 +58,12 @@
     '.kb .wk:last-child{border-right:0}',
     '.kb .wk .sol{font:600 12px/1.15 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);letter-spacing:.02em;white-space:nowrap}',
     '.kb .wk .nm{font:9px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:#97896f;margin-top:3px;white-space:nowrap}',
+    '.kb .kc{display:none;position:absolute;font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none;opacity:.55}',
+    '.kb .wk .kc{bottom:39px;color:#8f8067}',
+    '.kb .bk .kc{top:6px;color:#d6c7ab;font-size:8px}',
+    '@media (hover:hover) and (pointer:fine){.kb .kc{display:block}}',
+    '@media (max-width:639px){.kb .kc{display:none}}',
+    '.kb .wk.on .kc,.kb .wk.play .kc,.kb .bk.on .kc,.kb .bk.play .kc{color:#fff3ec;opacity:.9}',
     '.kb .wk.on,.kb .wk.play{background:var(--stamp);box-shadow:inset 0 4px 9px rgba(0,0,0,.16)}',
     '.kb .wk.on .sol,.kb .wk.play .sol{color:#fff8ef}',
     '.kb .wk.on .nm,.kb .wk.play .nm{color:#f3d9cf}',
@@ -73,7 +83,7 @@
     '@media (max-width:520px){',
     '  #keys{padding:4px 10px 7px}',
     '  #keys .kbt{font-size:10px}',
-    '  #keys .kbr{font-size:9px}',
+    '  #keys .kbr{display:none}',
     '  .kb{height:114px}',
     '  .kb .wk{padding-bottom:6px}',
     '  .kb .wk .sol{font-size:10px}',
@@ -92,16 +102,50 @@
   }
   styleEl.textContent = CSS;
 
+  /* PC 键盘映射（白键 A–L/; 对应 C4–E5，黑键 W E T Y U O P 对应升音） */
+  var KEY_MAP = {
+    KeyA: { midi: 60, cap: 'A' }, KeyW: { midi: 61, cap: 'W' },
+    KeyS: { midi: 62, cap: 'S' }, KeyE: { midi: 63, cap: 'E' },
+    KeyD: { midi: 64, cap: 'D' },
+    KeyF: { midi: 65, cap: 'F' }, KeyT: { midi: 66, cap: 'T' },
+    KeyG: { midi: 67, cap: 'G' }, KeyY: { midi: 68, cap: 'Y' },
+    KeyH: { midi: 69, cap: 'H' }, KeyU: { midi: 70, cap: 'U' },
+    KeyJ: { midi: 71, cap: 'J' },
+    KeyK: { midi: 72, cap: 'K' }, KeyO: { midi: 73, cap: 'O' },
+    KeyL: { midi: 74, cap: 'L' }, KeyP: { midi: 75, cap: 'P' },
+    Semicolon: { midi: 76, cap: ';' }
+  };
+  var CAP_BY_MIDI = {};
+  Object.keys(KEY_MAP).forEach(function (code) {
+    CAP_BY_MIDI[KEY_MAP[code].midi] = KEY_MAP[code].cap;
+  });
+
   /* ---------------- 结构 ---------------- */
   var cap = document.createElement('div');
   cap.className = 'kbc';
   var hint = document.createElement('span');
   hint.className = 'kbt';
   hint.id = 'kb-voice';
+  var octs = document.createElement('span');
+  octs.className = 'kb-octs';
+  var octButtons = [
+    { label: 'C3', midi: 53 },
+    { label: 'C4', midi: 65 },
+    { label: 'C5', midi: 77 }
+  ].map(function (item) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = item.label;
+    b.dataset.midi = String(item.midi);
+    b.addEventListener('click', function () { scrollToMidi(item.midi, true); });
+    octs.appendChild(b);
+    return b;
+  });
   var range = document.createElement('span');
   range.className = 'kbr';
-  range.textContent = 'C3–B5 · 拖动滑奏';
+  range.textContent = 'C3–B5 · 键盘 A–; / W–P';
   cap.appendChild(hint);
+  cap.appendChild(octs);
   cap.appendChild(range);
 
   // #kb 本身就是键面容器（HTML 里已带 class="kb"），提示行放在它上面
@@ -120,6 +164,12 @@
     el.dataset.midi = String(midi);
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', pitchName(midi) + ' ' + solfege(midi, 0));
+    if (CAP_BY_MIDI[midi]) {
+      var kc = document.createElement('span');
+      kc.className = 'kc';
+      kc.textContent = CAP_BY_MIDI[midi];
+      el.appendChild(kc);
+    }
     var s = document.createElement('span');
     s.className = 'sol';
     s.textContent = solfege(midi, 0);
@@ -139,6 +189,12 @@
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', pitchName(b.midi) + ' ' + solfege(b.midi, 0));
     el.style.left = ((b.after + 1) * whitePct - blackW / 2).toFixed(4) + '%';
+    if (CAP_BY_MIDI[b.midi]) {
+      var kc = document.createElement('span');
+      kc.className = 'kc';
+      kc.textContent = CAP_BY_MIDI[b.midi];
+      el.appendChild(kc);
+    }
     var sa = document.createElement('span');
     sa.className = 'sol';
     sa.textContent = solfege(b.midi, 0);
@@ -157,40 +213,96 @@
   /* 键面宽度：每个白键不少于 KEY_W，宽屏铺满；窄屏横向滚动，默认滚到 C4 */
   var KEY_W = 34;
   function whiteW() { return board.clientWidth / WHITE.length; }
+  function isScrollable() { return !board.hidden && board.scrollWidth > section.clientWidth + 4; }
+  function updateOctHighlight() {
+    if (!isScrollable()) return;
+    var centerX = section.scrollLeft + section.clientWidth / 2;
+    var idx = Math.max(0, Math.min(WHITE.length - 1, Math.floor(centerX / Math.max(1, whiteW()))));
+    var centerMidi = WHITE[idx];
+    var activeIdx = centerMidi < 60 ? 0 : (centerMidi < 72 ? 1 : 2);
+    octButtons.forEach(function (b, i) { b.classList.toggle('on', i === activeIdx); });
+  }
+  function midiX(midi) {
+    var item = keyEls.get(midi);
+    if (item && item.el) return item.el.offsetLeft + item.el.offsetWidth / 2;
+    var best = 0, bd = 99;
+    WHITE.forEach(function (m, i) { var d = Math.abs(m - midi); if (d < bd) { bd = d; best = i; } });
+    return (best + 0.5) * whiteW();
+  }
+  function scrollToMidi(midi, smooth) {
+    if (!isScrollable()) return;
+    var x = midiX(midi);
+    var maxScroll = Math.max(0, section.scrollWidth - section.clientWidth);
+    var target = Math.max(0, Math.min(maxScroll, x - section.clientWidth / 2));
+    if (smooth && typeof section.scrollTo === 'function') {
+      section.scrollTo({ left: target, behavior: 'smooth' });
+    } else {
+      section.scrollLeft = target;
+    }
+    updateOctHighlight();
+  }
+  function ensureVisible(el) {
+    if (!el || !isScrollable()) return;
+    var left = el.offsetLeft;
+    var right = left + el.offsetWidth;
+    var pad = Math.max(28, whiteW() * 1.2);
+    var viewL = section.scrollLeft;
+    var viewR = viewL + section.clientWidth;
+    if (left < viewL + pad || right > viewR - pad) {
+      var target = Math.max(0, Math.min(section.scrollWidth - section.clientWidth,
+        (left + right) / 2 - section.clientWidth / 2));
+      if (typeof section.scrollTo === 'function') section.scrollTo({ left: target, behavior: 'smooth' });
+      else section.scrollLeft = target;
+    }
+  }
   /* 滚动停在整键边界上，避免左右两端出现半个键、让人误以为唱名标错了位置 */
   function snap() {
     var w = whiteW();
-    if (!w) return;
+    if (!w || !isScrollable()) return;
     var target = Math.round(section.scrollLeft / w) * w;
     if (Math.abs(target - section.scrollLeft) > 0.5) section.scrollLeft = target;
+    updateOctHighlight();
   }
   function layout(fresh) {
     var avail = Math.max(240, section.clientWidth - 24);
     board.style.width = Math.max(WHITE.length * KEY_W, avail) + 'px';
+    section.classList.toggle('scrollable', isScrollable());
     if (fresh) {
       var idx = WHITE.indexOf(60);
       var target = idx * whiteW() - (section.clientWidth - KEY_W) / 2;
       section.scrollLeft = Math.max(0, target);
     }
     snap();
+    updateOctHighlight();
   }
   layout(true);
   var snapT = 0;
   section.addEventListener('scroll', function () {
+    updateOctHighlight();
     clearTimeout(snapT);
-    snapT = setTimeout(snap, 120);
+    snapT = setTimeout(snap, 140);
   }, { passive: true });
   window.addEventListener('resize', function () { layout(false); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { layout(false); }, 200); });
 
   /* ---------------- 发声 / 音色提示 ---------------- */
-  function play(midi) {
+  function playHold(midi) {
     var smf = window.SMF;
-    if (!smf || typeof smf.note !== 'function') return;   // SMF 未就绪：只保留视觉反馈
+    if (!smf) return null;
     try {
-      var p = smf.note(midi, 1.2);
-      if (p && typeof p.catch === 'function') p.catch(function () { });
+      if (typeof smf.inputNote === 'function') smf.inputNote(midi, { source: 'keyboard' });
+      if (typeof smf.hold === 'function') return smf.hold(midi);
+      if (typeof smf.note === 'function') {
+        var p = smf.note(midi, 1.2);
+        if (p && typeof p.catch === 'function') p.catch(function () { });
+      }
     } catch (e) { }
+    return null;
+  }
+  function stopHandle(h) {
+    if (h && typeof h.stop === 'function') {
+      try { h.stop(); } catch (e) { }
+    }
   }
 
   function voiceLabel() {
@@ -202,6 +314,7 @@
     return '等待音源';
   }
   var playEl = null;
+  var lastRangeKey = '';
   function syncFromPlayer() {
     hint.textContent = voiceLabel();
     var smf = window.SMF;
@@ -217,13 +330,24 @@
         });
       }
     }
+    if (typeof smf.pieceRange === 'function') {
+      var rg = smf.pieceRange();
+      var rk = rg ? (rg.no + ':' + rg.min + ':' + rg.max) : '';
+      if (rk && rk !== lastRangeKey) {
+        lastRangeKey = rk;
+        if (rg.min && rg.max && isScrollable()) scrollToMidi(Math.round((rg.min + rg.max) / 2), false);
+      }
+    }
     if (typeof smf.activeMidi === 'function') {
       var m = smf.activeMidi();
       var nextEl = (typeof m === 'number' && keyEls.has(m)) ? keyEls.get(m).el : null;
       if (nextEl !== playEl) {
         if (playEl) playEl.classList.remove('play');
         playEl = nextEl;
-        if (playEl) playEl.classList.add('play');
+        if (playEl) {
+          playEl.classList.add('play');
+          ensureVisible(playEl);
+        }
       }
     }
   }
@@ -235,8 +359,8 @@
     setInterval(syncFromPlayer, 400);
   }
 
-  /* ---------------- 指针交互：多指 + 滑奏 ---------------- */
-  var down = new Map();   // pointerId -> { el, midi }
+  /* ---------------- 指针交互：多指 + 滑奏 + 按住延音 ---------------- */
+  var down = new Map();   // pointerId -> { el, midi, handle }
   var held = new Map();   // element -> 按下的手指数
 
   function paint(el) {
@@ -250,13 +374,16 @@
     else held.set(el, n);
   }
   const collapse = document.createElement('button');
+  collapse.type = 'button';
   cap.appendChild(collapse);
   collapse.setAttribute('aria-controls', 'kb');
   function fold(value) {
     board.hidden = value;
+    section.classList.toggle('folded', value);
     collapse.textContent = value ? '展开' : '收起';
     collapse.setAttribute('aria-expanded', String(!value));
     if (!value) layout(false);
+    else section.classList.remove('scrollable');
   }
   let folded = false;
   try { folded = localStorage.getItem('smf2.fold') === '1'; } catch {}
@@ -265,24 +392,30 @@
     fold(!board.hidden);
     try { localStorage.setItem('smf2.fold', board.hidden ? '1' : '0'); } catch {}
   };
-  const keyCodes = ['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL'];
-  const pitches = [60,62,64,65,67,69,71,72,74];
-  const pressed = new Map();
+  const pressed = new Map(); // code -> { el, handle }
   window.addEventListener('keydown', e => {
-    const index = keyCodes.indexOf(e.code);
-    if (index < 0 || e.repeat || pressed.has(e.code) || e.ctrlKey || e.altKey || e.metaKey ||
+    const info = KEY_MAP[e.code];
+    if (!info || e.repeat || pressed.has(e.code) || e.ctrlKey || e.altKey || e.metaKey ||
         e.target.isContentEditable || e.target.closest?.('input,textarea,select')) return;
-    const midi = pitches[index], el = keyEls.get(midi).el;
+    const item = keyEls.get(info.midi);
+    if (!item) return;
     e.preventDefault();
-    pressed.set(e.code, el);
-    paint(el);
-    play(midi);
+    paint(item.el);
+    const handle = playHold(info.midi);
+    pressed.set(e.code, { el: item.el, handle: handle });
   });
   window.addEventListener('keyup', e => {
-    if (pressed.has(e.code)) unpaint(pressed.get(e.code));
-    pressed.delete(e.code);
+    const rec = pressed.get(e.code);
+    if (rec) {
+      unpaint(rec.el);
+      stopHandle(rec.handle);
+      pressed.delete(e.code);
+    }
   });
-  window.addEventListener('blur', () => { pressed.forEach(unpaint); pressed.clear(); });
+  window.addEventListener('blur', () => {
+    pressed.forEach(rec => { unpaint(rec.el); stopHandle(rec.handle); });
+    pressed.clear();
+  });
   function keyAt(x, y) {
     var el = document.elementFromPoint(x, y);
     while (el && el !== board) {
@@ -297,10 +430,11 @@
     var midi = el ? +el.dataset.midi : null;
     if (cur.midi === midi) return;               // 同一个键不重复触发
     if (cur.el) unpaint(cur.el);
-    if (!el) { down.set(pid, { el: null, midi: null }); return; }
-    down.set(pid, { el: el, midi: midi });
+    stopHandle(cur.handle);
+    if (!el) { down.set(pid, { el: null, midi: null, handle: null }); return; }
     paint(el);
-    play(midi);
+    var handle = playHold(midi);
+    down.set(pid, { el: el, midi: midi, handle: handle });
   }
 
   /* 事件同时挂在 board / document / window 三处：手指移出键盘、或浏览器把指针捕获
@@ -321,10 +455,13 @@
     try { if (board.setPointerCapture) board.setPointerCapture(e.pointerId); } catch (err) { }
     var midi = +el.dataset.midi;
     var old = down.get(e.pointerId);
-    if (old && old.el) unpaint(old.el);
-    down.set(e.pointerId, { el: el, midi: midi });
+    if (old) {
+      if (old.el) unpaint(old.el);
+      stopHandle(old.handle);
+    }
     paint(el);
-    play(midi);
+    var handle = playHold(midi);
+    down.set(e.pointerId, { el: el, midi: midi, handle: handle });
     refreshHint();
   });
 
@@ -338,13 +475,14 @@
     var cur = down.get(e.pointerId);
     if (!cur) return;
     if (cur.el) unpaint(cur.el);
+    stopHandle(cur.handle);
     down.delete(e.pointerId);
     try { if (board.releasePointerCapture) board.releasePointerCapture(e.pointerId); } catch (err) { }
   }
   listen('pointerup', release, false);
   listen('pointercancel', release, false);
   window.addEventListener('blur', function () {
-    down.forEach(function (c) { if (c.el) unpaint(c.el); });
+    down.forEach(function (c) { if (c.el) unpaint(c.el); stopHandle(c.handle); });
     down.clear();
   });
 

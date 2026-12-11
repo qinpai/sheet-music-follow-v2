@@ -22,15 +22,20 @@
 
   const S = {
     pieces: null, notesDb: null, piece: null, notes: [], bpm: 100, scale: 1,
-    voice: 'piano', labelMode: 'fixed', playing: false, startCtx: 0, startBeat: 0, syncMs: 0,
-    metro: false, metroNext: null,
+    voice: 'piano', mix: 58, labelMode: 'fixed', playing: false, startCtx: 0, startBeat: 0, syncMs: 0,
+    metro: false, metroNext: null, faster: false, flags: {}, exam: null, examPrev: null,
+    wait: false, waitIdx: 0, waitHint: true, waitDone: false, waitStats: { ok: 0, wrong: 0 }, waitRange: null,
     totalBeats: 0, bpb: 2, raf: 0, schedTimer: 0, playSeq: 0, scheduled: [],
-    previewSeq: 0, previews: [],
+    previewSeq: 0, previews: [], scrollCutY: 0,
     curIndex: -1, activeMidi: null, geo: [], sc: 1, off: 0,
   };
   const SUBS = new Set();
+  const END_SUBS = new Set();
   function notifyState() {
     SUBS.forEach(fn => { try { fn(); } catch (e) { } });
+  }
+  function notifyPlayEnd() {
+    END_SUBS.forEach(fn => { try { fn(); } catch (e) { } });
   }
   function isDotted(d) {
     const v = d / 1.5;
@@ -108,8 +113,12 @@
     return (v && (v.notes || v)) || [];
   }
 
-  function load(no) {
+  function load(no, opts = {}) {
     // 换曲只换谱面，不自动发声：先停掉正在播放的时间线，停在开头等用户按播放
+    if (!opts.keepExam && S.exam) {
+      S.exam = false;
+      S.examPrev = null;
+    }
     S.loading = S.counting = false; $('#countBadge').textContent = '';
     S.playSeq++;
     stopSched();
@@ -134,17 +143,25 @@
     if ($('#key')) $('#key').value = S.keyDoPc;
     if ($('#mode')) $('#mode').value = S.labelMode;
     S.bpm = S.piece.bpm;
-    // 每首曲自己的速度：换曲回来沿用上次调好的 BPM
-    try {
-      const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
-      const kb = mem[String(S.piece.no)];
-      if (typeof kb === 'number') S.bpm = Math.max(30, Math.min(240, Math.round(kb)));
-    } catch (e) { }
+    // 每首曲自己的速度：换曲回来沿用上次调好的 BPM（抽考模式强制用原速且不覆写记忆）
+    if (!opts.examBpm) {
+      try {
+        const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
+        const kb = mem[String(S.piece.no)];
+        if (typeof kb === 'number') S.bpm = Math.max(30, Math.min(240, Math.round(kb)));
+      } catch (e) { }
+    }
     S.totalBeats = S.piece.beats;
-    S.loopA = S.loopB = null; S.selectLoop = false;
+    S.loopA = S.loopB = null; S.selectLoop = false; S.faster = false;
     S.bpb = S.piece.bpb || 2;
     $('#wrap').scrollTo(0,0);
-    build(); syncHud(); seekBeat(0); applyScale(); render(); notifyState();
+    build(); syncHud(); seekBeat(0);
+    if (S.wait) resetWait(true);
+    applyScale(); render(); notifyState();
+    const activePick = document.querySelector('#picks .pick:has(button.on)') || document.querySelector('#picks button.on');
+    if (activePick && typeof activePick.scrollIntoView === 'function') {
+      activePick.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
     if (audioWarmed) warmCurrent();
   }
 
@@ -158,6 +175,35 @@
   S.view = pref('view', 'sheet');
   S.mask = pref('mask', 'all');
   S.countIn = pref('count', '1') === '1';
+  const savedVoice = pref('voice', 'piano');
+  if (savedVoice === 'piano' || savedVoice === 'jennifer' || savedVoice === 'both') S.voice = savedVoice;
+  const savedMix = Number(pref('mix', '58'));
+  if (Number.isFinite(savedMix)) S.mix = Math.max(0, Math.min(100, Math.round(savedMix)));
+  try {
+    const rawFlags = JSON.parse(pref('flags', '{}'));
+    if (rawFlags && typeof rawFlags === 'object' && !Array.isArray(rawFlags)) S.flags = rawFlags;
+  } catch {}
+  function getFlags(no = S.piece?.no) {
+    const list = S.flags[String(no)];
+    return Array.isArray(list) ? list : [];
+  }
+  function toggleFlag(barIdx) {
+    if (!S.piece) return;
+    const key = String(S.piece.no);
+    const set = new Set(getFlags(key));
+    if (set.has(barIdx)) set.delete(barIdx); else set.add(barIdx);
+    const arr = [...set].sort((a, b) => a - b);
+    if (arr.length) S.flags[key] = arr; else delete S.flags[key];
+    remember('flags', JSON.stringify(S.flags));
+    paintFlags();
+    buildProgress();
+  }
+  function paintFlags() {
+    const set = new Set(getFlags());
+    document.querySelectorAll('#score .bar-head').forEach(el => {
+      el.classList.toggle('flagged', set.has(+el.dataset.bar));
+    });
+  }
   const isSheet = () => S.view === 'sheet';
   const loopEnd = () => S.loopB == null ? S.totalBeats : Math.min(S.totalBeats, (S.loopB+1)*S.bpb);
 
@@ -204,7 +250,7 @@
       .sort((a, b) => a - b);
     return beats.slice(0, -1).map((b, i) => {
       const next = beats[i + 1], note = at.get(b), nextNote = at.get(next);
-      const base = Math.max(34, 26 + 30 * (next - b) ** .62);
+      const base = Math.max(38, 28 + 30 * (next - b) ** .62);
       const dot = note && isDotted(note.d) ? 10 : 0;
       const flag = note && note.d <= .76 && !beamed.has(note) ? 12 : 0;
       const accidental = nextNote && hasAccidental(nextNote.p) ? 12 : 0;
@@ -212,45 +258,43 @@
     });
   }
 
-  function build() {
-    S.curIndex = -2;
-    S.followRow = null; S.revealInit = false; S.revealBeat = null;
-    const svg = $('#score');
+  function renderScoreInto(svg, cfg) {
     svg.replaceChildren();
-    svg.dataset.mask = S.mask;
-    const sheet = isSheet();
-    $('#stage').classList.toggle('sheet', sheet);
-    S.geo = []; S.beamOf = {}; S.rows = [];
-    const count = Math.ceil(S.totalBeats/S.bpb);
-    const perRow = sheet ? (window.innerWidth < 640 ? 2 : 4) : Math.max(1, count);
+    svg.dataset.mask = cfg.mask;
+    const sheet = cfg.sheet;
+    const geo = [], beamOf = {}, rows = [];
+    const totalBeats = cfg.totalBeats, bpb = cfg.bpb, allNotes = cfg.notes;
+    const count = Math.ceil(totalBeats / bpb);
+    const perRow = cfg.perRow || (sheet ? (window.innerWidth < 640 ? 2 : 4) : Math.max(1, count));
     let previous;
     const measures = Array.from({length: count}, (_, i) => {
-      const start = i*S.bpb, end = Math.min(start+S.bpb, S.totalBeats);
-      const notes = S.notes.filter(n => n.s >= start && n.s < end);
+      const start = i * bpb, end = Math.min(start + bpb, totalBeats);
+      const notes = allNotes.filter(n => n.s >= start && n.s < end);
       const bar = { i, start, end, notes, groups: beamGroups(notes) };
       bar.rests = restsInBar(bar, previous);
       if (sheet) {
         bar.slots = opticalSlots(bar);
         bar.slotWidth = bar.slots.reduce((sum, slot) => sum + slot.width, 0);
       }
-      if (notes.length) previous = notes[notes.length-1];
+      if (notes.length) previous = notes[notes.length - 1];
       return bar;
     });
-    for (let i=0; i<count; i+=perRow) {
-      const bars = measures.slice(i,i+perRow);
+    for (let i = 0; i < count; i += perRow) {
+      const bars = measures.slice(i, i + perRow);
       const startX = sheet ? (i ? 70 : 104) : XL;
       const slotWidth = sheet ? bars.reduce((sum, bar) => sum + bar.slotWidth, 0) : 0;
       const fixedWidth = startX + bars.length * (BAR_PAD_L + BAR_PAD_R);
-      S.rows.push({ bars, startX, slotWidth, fixedWidth });
+      rows.push({ bars, startX, slotWidth, fixedWidth });
     }
-    const target = sheet ? Math.max(perRow === 2 ? 400 : 820, $('#wrap').clientWidth - 20,
-      ...S.rows.map(row => row.fixedWidth + row.slotWidth)) : 0;
-    const fullRows = sheet ? S.rows.filter(row => row.bars.length === perRow) : [];
-    const stretch = row => (target - row.fixedWidth) / row.slotWidth;
+    const target = sheet ? Math.max(cfg.targetWidth || (perRow === 2 ? 400 : 820),
+      ...rows.map(row => row.fixedWidth + row.slotWidth)) : 0;
+    const fullRows = sheet ? rows.filter(row => row.bars.length === perRow) : [];
+    const stretch = row => (target - row.fixedWidth) / Math.max(1, row.slotWidth);
     const average = fullRows.length ? fullRows.reduce((sum, row) => sum + stretch(row), 0) / fullRows.length : 1;
-    S.width = sheet ? 0 : XL + V * S.totalBeats + 140;
-    S.height = 0;
-    S.rows.forEach((row, index) => {
+    let width = sheet ? 0 : XL + V * totalBeats + 140;
+    let height = 0;
+    let scrollCutY = 0;
+    rows.forEach((row, index) => {
       let x = row.startX;
       const factor = sheet && row.bars.length === perRow ? stretch(row) : average;
       for (const bar of row.bars) {
@@ -269,15 +313,37 @@
         }
         bar.width = x - bar.x;
       }
-      row.top = S.height;
+      row.top = height;
       row.endX = x;
-      if (sheet) S.width = Math.max(S.width, x + 20);
-      drawRow(svg,row,index);
-      S.height += row.height;
+      if (sheet) width = Math.max(width, x + 20);
+      const cut = drawRowInto(svg, row, index, { sheet, totalBeats, bpb, doPc: cfg.doPc, geo, beamOf, interactive: cfg.interactive, flagSet: cfg.flagSet });
+      if (!sheet) scrollCutY = cut;
+      height += row.height;
     });
-    svg.setAttribute('viewBox', '0 0 '+S.width+' '+S.height);
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    return { geo, beamOf, rows, width, height, scrollCutY };
+  }
+
+  function build() {
+    S.curIndex = -2;
+    S.followRow = null; S.revealInit = false; S.revealBeat = null;
+    const svg = $('#score');
+    const sheet = isSheet();
+    $('#stage').classList.toggle('sheet', sheet);
+    const perRow = sheet ? (window.innerWidth < 640 ? 2 : 4) : Math.max(1, Math.ceil(S.totalBeats / S.bpb));
+    const res = renderScoreInto(svg, {
+      sheet, notes: S.notes, totalBeats: S.totalBeats, bpb: S.bpb, doPc: S.doPc || 0,
+      mask: S.mask, perRow,
+      targetWidth: Math.max(perRow === 2 ? 400 : 820, $('#wrap').clientWidth - 20),
+      interactive: true, flagSet: new Set(getFlags()),
+    });
+    S.geo = res.geo; S.beamOf = res.beamOf; S.rows = res.rows;
+    S.width = res.width; S.height = res.height;
+    if (!sheet) S.scrollCutY = res.scrollCutY;
     applyScale();
     updateLoop();
+    paintFlags();
+    buildProgress();
   }
 
   function interpolate(anchors, value, input, output) {
@@ -293,7 +359,7 @@
     return bar.anchors ? interpolate(bar.anchors, beat, 'b', 'x') : XL + V * beat;
   }
 
-  function drawRow(svg,row,rowIndex) {
+  function drawRowInto(svg, row, rowIndex, ctx) {
     const g = document.createElementNS(NS,'g');
     row.el = g;
     g.setAttribute('transform','translate(0,'+(row.top+PAD)+')');
@@ -308,10 +374,39 @@
       return el;
     };
 
-    const sheet = isSheet();
+    const sheet = ctx.sheet, interactive = ctx.interactive, flagSet = ctx.flagSet || new Set();
+    const geo = ctx.geo, beamOf = ctx.beamOf;
+    const solfaFor = midi => {
+      const rel = midi - (60 + (ctx.doPc || 0));
+      const oct = Math.floor(rel / 12);
+      const pc = ((rel % 12) + 12) % 12;
+      if (ACC_NAME[pc]) return { name: ACC_NAME[pc], oct };
+      return { name: DEG_NAME[DEG_STEP[pc]] || 'do', oct };
+    };
     for (const bar of row.bars) {
-      bar.area = add('rect',{x:sheet ? bar.x : bar.x-12,y:-PAD,width:bar.width,height:1,class:'loop-area'});
-      add('text',{x:bar.x-10,y:STAFF_TOP-28,class:'bar-number'},bar.i+1);
+      if (interactive) {
+        bar.area = add('rect',{x:sheet ? bar.x : bar.x-12,y:-PAD,width:bar.width,height:1,class:'loop-area'});
+        const head = document.createElementNS(NS,'g');
+        head.setAttribute('class','bar-head' + (flagSet.has(bar.i) ? ' flagged' : ''));
+        head.setAttribute('data-bar', bar.i);
+        const hit = document.createElementNS(NS,'rect');
+        hit.setAttribute('x', bar.x - 16); hit.setAttribute('y', STAFF_TOP - 44);
+        hit.setAttribute('width', 40); hit.setAttribute('height', 24);
+        hit.setAttribute('class', 'bar-flag-hit');
+        const num = document.createElementNS(NS,'text');
+        num.setAttribute('x', bar.x - 10); num.setAttribute('y', STAFF_TOP - 28);
+        num.setAttribute('class', 'bar-number');
+        num.textContent = bar.i + 1;
+        const fx = bar.x + (bar.i + 1 >= 10 ? 7 : 1);
+        const fy = STAFF_TOP - 28;
+        const flag = document.createElementNS(NS,'path');
+        flag.setAttribute('d', 'M' + fx + ' ' + fy + ' v-10 l8 3.2 l-8 3.2 z');
+        flag.setAttribute('class', 'bar-flag');
+        head.append(hit, num, flag);
+        g.appendChild(head);
+      } else {
+        add('text',{x:bar.x-10,y:STAFF_TOP-28,class:'bar-number'},bar.i+1);
+      }
       if (!sheet) {
         for (let t = bar.start + 1; t < bar.end; t++) {
           const x = position(bar, t);
@@ -319,7 +414,7 @@
         }
       }
       const edge = bar.x + bar.width;
-      const final = bar.end === S.totalBeats;
+      const final = bar.end === ctx.totalBeats;
       const x = sheet || final ? edge : edge - 12;
       if (final) {
         add('line',{x1:x-5.5,x2:x-5.5,y1:STAFF_TOP,y2:Y_BOTTOM,class:'bar-thin'});
@@ -327,17 +422,19 @@
       } else {
         add('line',{x1:x,x2:x,y1:STAFF_TOP,y2:Y_BOTTOM,class:'bar'});
       }
-      bar.notes.forEach(n => { S.geo[n.index]={i:n.index,x:position(bar,n.s),y:yOf(n.p),s:n.s,d:n.d,up:null}; });
+      bar.notes.forEach(n => { geo[n.index]={i:n.index,x:position(bar,n.s),y:yOf(n.p),s:n.s,d:n.d,up:null}; });
     }
+    const cursorAnchor = document.createElementNS(NS,'g');
+    g.appendChild(cursorAnchor);
     for(let i=0;i<5;i++)
       add('line',{x1:20,x2:row.endX,y1:Y_BOTTOM-i*SP,y2:Y_BOTTOM-i*SP,class:'staff'});
     add('text',{x:26,y:Y_BOTTOM-SP,class:'clef'},'\uE050');
-    if(!rowIndex) [S.bpb,4].forEach((digit,i) =>
+    if(!rowIndex) [ctx.bpb,4].forEach((digit,i) =>
       add('text',{x:sheet ? 68 : 72,y:STAFF_TOP+(1+i*2)*SP,class:'meter'},String.fromCharCode(0xe080+digit)));
 
     // 符头 / 加线 / 变音记号 / 附点
     eachNote((n, i) => {
-      const gx = S.geo[i].x, gy = S.geo[i].y;
+      const gx = geo[i].x, gy = geo[i].y;
       const d = diatonic(n.p);
       for (let k = 28; k >= d; k -= 2)
         add('line', { x1: gx - 13, y1: Y_BOTTOM - (k - D_E4) * (SP / 2), x2: gx + 13, y2: Y_BOTTOM - (k - D_E4) * (SP / 2), class: 'ledger', 'data-i': i });
@@ -362,27 +459,27 @@
       if (hasAccidental(n.p)) add('text', { x: gx - 19, y: gy, class: 'acc', 'data-i': i }, '\uE262');
     });
 
-    const stemX = (g, up) => g.x + (up ? 6.6 : -6.6);
+    const stemX = (gg, up) => gg.x + (up ? 6.6 : -6.6);
 
     // 符杠
     const BEAM_GAP = 5.4;   // 两层符杠之间的距离
     row.bars.flatMap(bar => bar.groups).forEach(grp => {
       const gi = grp[0].index;
-      const ys = grp.map(n => S.geo[n.index].y);
+      const ys = grp.map(n => geo[n.index].y);
       const high = Math.min(...ys), low = Math.max(...ys);
       const up = low - MID_Y > MID_Y - high;
       const minStem = (grp.some(n => n.d <= .26) ? 3.8 : 3.5) * SP;
       const ty = up ? high - minStem : low + minStem;
       const ty2 = up ? ty + BEAM_GAP : ty - BEAM_GAP;
       grp.forEach(n => {
-        const gg = S.geo[n.index];
+        const gg = geo[n.index];
         gg.up = up;
         add('line', { x1: stemX(gg, up), y1: gg.y + (up ? -3 : 3), x2: stemX(gg, up), y2: ty,
           class: 'stem', 'data-i': n.index });
-        S.beamOf[n.index] = gi;
+        beamOf[n.index] = gi;
       });
       for (let k = 0; k + 1 < grp.length; k++) {
-        const a = S.geo[grp[k].index], b = S.geo[grp[k + 1].index];
+        const a = geo[grp[k].index], b = geo[grp[k + 1].index];
         add('path', { d: 'M' + stemX(a, up) + ' ' + ty + ' L' + stemX(b, up) + ' ' + ty, class: 'beam', 'data-beam': gi, 'data-i': a.i });
         if (grp[k].d <= .26 && grp[k + 1].d <= .26) {
           add('path', { d: 'M' + stemX(a, up) + ' ' + ty2 + ' L' + stemX(b, up) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': a.i });
@@ -394,7 +491,7 @@
         const left16 = k > 0 && grp[k - 1].d <= .26;
         const right16 = k + 1 < grp.length && grp[k + 1].d <= .26;
         if (!left16 && !right16) {
-          const sx = stemX(S.geo[grp[k].index], up);
+          const sx = stemX(geo[grp[k].index], up);
           const dir = k === 0 ? 1 : -1;
           add('path', { d: 'M' + sx + ' ' + ty2 + ' L' + (sx + dir * 12) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': grp[k].index });
         }
@@ -403,7 +500,7 @@
 
     // 单音符的符干与符尾（全音符 d>=3.9 不画符干）
     eachNote((n, i) => {
-      const gg = S.geo[i];
+      const gg = geo[i];
       if (gg.up !== null || n.d >= 3.9) return;
       const up = gg.y > MID_Y + 0.1;
       gg.up = up;
@@ -421,31 +518,58 @@
         add('text',{x:position(bar,b),y:glyph === '\uE4E3' ? MID_Y - SP : MID_Y,class:'rest'},glyph);
       }
     }
-    let bottom = Math.max(Y_BOTTOM,...notes.map(n => S.geo[n.index].y+7));
+    let bottom = Math.max(Y_BOTTOM,...notes.map(n => geo[n.index].y+7));
     for(const el of g.querySelectorAll('.ledger,.stem,.beam,.flag')) {
       const box = el.getBBox();
-      bottom = Math.max(bottom,box.y+box.height+(el.matches('.beam') ? 2.5 : 1));
+      if (box.height > 0) bottom = Math.max(bottom,box.y+box.height+(el.matches('.beam') ? 2.5 : 1));
     }
-    const lyrY = Math.max(Y_BOTTOM+48,bottom+28);
-    // 唱名
+    const lyrY = Math.max(Y_BOTTOM+52, bottom+32);
+    // 唱名（15px 放大字体 + 配套八度点间距）
     eachNote((n, i) => {
-      const sf = solfaOf(n.p);
-      const cx = S.geo[i].x;
+      const sf = solfaFor(n.p);
+      const cx = geo[i].x;
       add('text', { x: cx, y: lyrY, class: 'lyr', 'data-i': i }, sf.name);
       const cnt = Math.min(2, Math.abs(sf.oct));
       for (let k = 0; k < cnt; k++) {
         add('circle', {
-          cx: cx + (k - (cnt - 1) / 2) * 4.6,
-          cy: sf.oct > 0 ? lyrY - 14 : lyrY + 4,
-          r: 1.5, class: 'od', 'data-i': i,
+          cx: cx + (k - (cnt - 1) / 2) * 5.2,
+          cy: sf.oct > 0 ? lyrY - 17 : lyrY + 5,
+          r: 1.7, class: 'od', 'data-i': i,
         });
       }
     });
 
-    row.height = PAD+lyrY+20;
-    row.bars.forEach(bar => bar.area.setAttribute('height',row.height));
-    row.labels = [...g.querySelectorAll('.lyr,.od')];
-    if(sheet) row.cursor = add('line',{x1:0,x2:0,y1:STAFF_TOP-10,y2:lyrY+8,class:'cursor',visibility:'hidden'});
+    row.height = PAD + lyrY + 24;
+    const cutY = Math.max(Y_BOTTOM + 12, lyrY - 25);
+    if (interactive) {
+      row.bars.forEach(bar => {
+        bar.area.setAttribute('height', row.height);
+        const ax = +bar.area.getAttribute('x'), aw = +bar.area.getAttribute('width');
+        bar.edgeL = add('line',{x1:ax+1,x2:ax+1,y1:STAFF_TOP-14,y2:cutY,class:'loop-edge',visibility:'hidden'});
+        bar.edgeR = add('line',{x1:ax+aw-1,x2:ax+aw-1,y1:STAFF_TOP-14,y2:cutY,class:'loop-edge',visibility:'hidden'});
+      });
+      row.labels = [...g.querySelectorAll('.lyr,.od')];
+      if (sheet) {
+        const cur = document.createElementNS(NS, 'g');
+        cur.setAttribute('class', 'cursor');
+        cur.setAttribute('visibility', 'hidden');
+        const band = document.createElementNS(NS, 'rect');
+        band.setAttribute('x', -6); band.setAttribute('y', STAFF_TOP - 10);
+        band.setAttribute('width', 12); band.setAttribute('height', Math.max(20, cutY - (STAFF_TOP - 10)));
+        band.setAttribute('rx', 3); band.setAttribute('class', 'cursor-band');
+        const needle = document.createElementNS(NS, 'line');
+        needle.setAttribute('x1', 0); needle.setAttribute('x2', 0);
+        needle.setAttribute('y1', STAFF_TOP - 10); needle.setAttribute('y2', cutY);
+        needle.setAttribute('class', 'cursor-line');
+        const tip = document.createElementNS(NS, 'polygon');
+        tip.setAttribute('points', '-4,' + (STAFF_TOP - 15) + ' 4,' + (STAFF_TOP - 15) + ' 0,' + (STAFF_TOP - 9));
+        tip.setAttribute('class', 'cursor-tip');
+        cur.append(band, needle, tip);
+        cursorAnchor.appendChild(cur);
+        row.cursor = cur;
+      }
+    }
+    return PAD + cutY;
   }
 
   function applyScale() {
@@ -461,7 +585,15 @@
     const svg = $('#score');
     svg.setAttribute('width', S.width * S.sc);
     svg.setAttribute('height', S.height * S.sc);
-    $('#stage').style.height = Math.round(S.height * S.sc + 12) + 'px';
+    const stageH = Math.round(S.height * S.sc + 18);
+    $('#stage').style.height = stageH + 'px';
+    const line = $('#line');
+    if (line && S.scrollCutY) {
+      const topPad = Math.max(0, Math.round((stageH - S.height * S.sc) / 2));
+      line.style.top = topPad + 'px';
+      line.style.height = Math.max(36, Math.round(S.scrollCutY * S.sc)) + 'px';
+      line.style.bottom = 'auto';
+    }
   }
 
   function audioBeatNow() {
@@ -505,15 +637,77 @@
       S.revealBeat = beat;
     }
     paintAt(beat);
+    renderProgress(beat);
     $('#tlabel').textContent = fmtTime(Math.max(0, beat));
+  }
+
+  function buildProgress() {
+    const ticks = $('#progTicks'), flags = $('#progFlags'), loopEl = $('#progLoop'), btn = $('#progFlagBtn');
+    if (!ticks || !S.totalBeats) return;
+    const totalBars = Math.max(1, Math.ceil(S.totalBeats / S.bpb));
+    ticks.replaceChildren();
+    for (let i = 1; i < totalBars; i++) {
+      const t = document.createElement('span');
+      t.className = 'ptick';
+      t.style.left = ((i * S.bpb / S.totalBeats) * 100).toFixed(3) + '%';
+      ticks.appendChild(t);
+    }
+    if (flags) {
+      flags.replaceChildren();
+      const list = getFlags().filter(b => b >= 0 && b < totalBars);
+      for (const b of list) {
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.className = 'pflag';
+        pin.style.left = (((b + 0.5) * S.bpb / S.totalBeats) * 100).toFixed(3) + '%';
+        pin.title = '跳转到第 ' + (b + 1) + ' 易错小节';
+        pin.setAttribute('aria-label', pin.title);
+        pin.addEventListener('click', e => {
+          e.stopPropagation();
+          seekBeat(b * S.bpb);
+        });
+        flags.appendChild(pin);
+      }
+      if (btn) {
+        btn.hidden = list.length === 0;
+        btn.textContent = '易错 ' + list.length + ' · 跳转';
+      }
+    }
+    if (loopEl) {
+      if (S.loopA != null && S.loopB != null) {
+        const l = (S.loopA * S.bpb / S.totalBeats) * 100;
+        const r = (loopEnd() / S.totalBeats) * 100;
+        loopEl.hidden = false;
+        loopEl.style.left = l.toFixed(3) + '%';
+        loopEl.style.width = Math.max(1, r - l).toFixed(3) + '%';
+      } else {
+        loopEl.hidden = true;
+      }
+    }
+  }
+
+  function renderProgress(beat) {
+    const fill = $('#progFill'), thumb = $('#progThumb'), meta = $('#progMeta');
+    if (!fill || !S.totalBeats) return;
+    const pct = Math.max(0, Math.min(100, (beat / S.totalBeats) * 100));
+    fill.style.width = pct.toFixed(2) + '%';
+    if (thumb) thumb.style.left = pct.toFixed(2) + '%';
+    if (meta) {
+      const totalBars = Math.max(1, Math.ceil(S.totalBeats / S.bpb));
+      const curBar = Math.min(totalBars, Math.floor(Math.max(0, beat) / S.bpb) + 1);
+      meta.textContent = '第 ' + curBar + ' / ' + totalBars + ' 小节';
+    }
   }
 
   /** 把某一拍对应的音符整身点亮：符头、符干、符杠、符尾、加线、附点、变音记号、唱名，并同步小钢琴亮键 */
   function paintAt(beat) {
-    const idx = S.notes.findIndex(n => beat >= n.s - 1e-3 && beat < n.s + Math.max(n.d, 1e-3));
+    const idx = S.wait && !S.waitDone && S.notes[S.waitIdx]
+      ? S.waitIdx
+      : S.notes.findIndex(n => beat >= n.s - 1e-3 && beat < n.s + Math.max(n.d, 1e-3));
     if (idx === S.curIndex) return;
     S.curIndex = idx;
-    const nextMidi = idx >= 0 ? S.notes[idx].p : null;
+    const rawMidi = idx >= 0 ? S.notes[idx].p : null;
+    const nextMidi = S.wait && !S.waitHint ? null : rawMidi;
     if (nextMidi !== S.activeMidi) {
       S.activeMidi = nextMidi;
       notifyState();
@@ -531,7 +725,7 @@
 
   /* ---------------- 音频 ---------------- */
   const KITS = {};
-  const SAMPLE_VERSION = '20261211v7';
+  const SAMPLE_VERSION = '20261211v16';
   let audioWarmed = false;
 
   function ensureCtx() {
@@ -764,11 +958,17 @@
   }
 
   let buses;
+  function mixLevels(voice) {
+    if (voice === 'piano') return { vocal: 0, piano: .9 };
+    if (voice === 'jennifer') return { vocal: .85, piano: 0 };
+    const t = Math.max(0, Math.min(1, S.mix / 100));
+    return { vocal: +(0.12 + 0.74 * t).toFixed(3), piano: +(0.86 - 0.72 * t).toFixed(3) };
+  }
   function emit(midi, at, duration, voice, advance, tail, events, blend) {
     buses ||= PracticeAudio.room(S.ctx, master());
     let played = false;
     function layer(kit, vocal, level) {
-      if (!kit?.list.length) return;
+      if (!kit?.list.length || !(level > 0)) return;
       const pitch = vocal ? pickVocalSample(kit.list, midi) : nearest(kit.list, midi);
       const rate = 2 ** ((midi - pitch) / 12);
       const event = PracticeAudio.sound(S.ctx, vocal ? buses.vocal : buses.piano,
@@ -776,8 +976,9 @@
       events.push(event);
       played = true;
     }
-    if (voice !== 'piano') layer(KITS.jennifer, true, voice === 'both' ? .58 : .85);
-    if (voice !== 'jennifer' || !played) layer(KITS.piano, false, voice === 'both' ? .42 : .9);
+    const levels = mixLevels(voice);
+    if (voice !== 'piano') layer(KITS.jennifer, true, levels.vocal);
+    if (voice !== 'jennifer' || !played) layer(KITS.piano, false, played ? levels.piano : .9);
     return played;
   }
 
@@ -931,7 +1132,7 @@
       const secondsLeft = boundary - S.ctx.currentTime;
       const firstBeat = S.loopA * S.bpb;
       if (!S.nextPass && secondsLeft <= .12) {
-        const faster = S.fullPass && $('#faster').checked && S.bpm < S.piece.bpm;
+        const faster = S.fullPass && S.faster && S.bpm < S.piece.bpm;
         const bpm = faster ? Math.min(S.bpm + 5, S.piece.bpm, 240) : S.bpm;
         const notes = S.notes.filter(n => n.s >= firstBeat && n.s < loopEnd() &&
           (n.s - firstBeat) * 60 / bpm < .12);
@@ -978,6 +1179,7 @@
       cancelAnimationFrame(S.raf);
       setPlayButton(false);
       render();
+      notifyPlayEnd();
     }
   }
 
@@ -998,17 +1200,45 @@
     return ratio + Math.round(V * bpm / 60) + ' px/s';
   }
 
+  function syncPresets() {
+    if (!S.piece) return;
+    document.querySelectorAll('#presets button[data-rate]').forEach(b => {
+      const target = Math.max(30, Math.min(240, Math.round(S.piece.bpm * (+b.dataset.rate))));
+      b.classList.toggle('on', Math.abs(S.bpm - target) <= 1);
+    });
+  }
+
   function syncHud() {
     $('#mastered').textContent = '已掌握 '+document.querySelectorAll('.mark[data-level="2"]').length+'/'+S.pieces.length;
     $('#title').textContent = S.piece.title;
-    $('#sub').textContent = S.piece.no + ' \u00b7 ' + S.piece.meter + ' \u00b7 原速 ' + S.piece.bpm +
+    const subText = S.piece.no + ' \u00b7 ' + S.piece.meter + ' \u00b7 原速 ' + S.piece.bpm +
       ' \u00b7 ' + S.piece.noteCount + ' 音 \u00b7 ' + S.piece.bars + ' 小节' +
       (S.keyName ? ' \u00b7 ' + S.keyName + '\uff081=' + ['C','#C','D','bE','E','F','#F','G','bA','A','bB','B'][S.doPc] + '\uff09' : '');
+    $('#sub').textContent = subText;
     $('#bpm').value = S.bpm;
     if ($('#bpmn')) $('#bpmn').value = S.bpm;
     $('#speed').textContent = speedText(S.bpm);
+    if ($('#keyWrap')) $('#keyWrap').hidden = S.labelMode !== 'key';
+    if ($('#zoomReset')) $('#zoomReset').textContent = Math.round(S.scale * 100) + '%';
+    if ($('#syncbtn')) $('#syncbtn').textContent = S.syncMs ? ('校准 ' + (S.syncMs > 0 ? '+' : '') + S.syncMs + ' ms') : '音画校准';
+    syncPresets();
     document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.m === S.voice));
     document.querySelectorAll('#picks button').forEach(b => b.classList.toggle('on', b.dataset.no === String(S.piece.no)));
+    const mixctl = $('#mixctl');
+    if (mixctl) {
+      mixctl.hidden = S.voice !== 'both';
+      if ($('#mix')) $('#mix').value = S.mix;
+      if ($('#mixv')) $('#mixv').textContent = '人声 ' + S.mix + '%';
+    }
+    const examBar = $('#examBar');
+    if (examBar) {
+      examBar.hidden = !S.exam;
+      if (S.exam) {
+        $('#examInfo').textContent = '抽考第 ' + S.piece.no + ' 题《' + S.piece.title + '》 · ' +
+          (S.mask === 'exam' ? '纯谱模考' : '核对唱名') + ' · 原速 ' + S.piece.bpm;
+        $('#examPeek').textContent = S.mask === 'exam' ? '核对唱名' : '隐藏唱名';
+      }
+    }
   }
 
   const PITCH_NAMES = ['C','bD','D','bE','E','F','#F','G','bA','A','bB','B'];
@@ -1040,9 +1270,31 @@
     $('#loop').textContent = active ? '循环 '+(S.loopA+1)+'–'+(S.loopB+1)+' ×' :
       S.selectLoop ? (S.loopA == null ? '选起始小节' : '选结束小节') : '循环';
     $('#loop').setAttribute('aria-pressed',String(active || S.selectLoop));
-    $('#faster').disabled = !active;
-    for(const row of S.rows) for(const bar of row.bars)
-      bar.area.classList.toggle('selected',S.loopA != null && bar.i >= S.loopA && bar.i <= (S.loopB ?? S.loopA));
+    $('#score').classList.toggle('picking-loop', !!S.selectLoop);
+    const loopBar = $('#loopBar'), loopHint = $('#loopHint');
+    if (loopBar) {
+      loopBar.hidden = !S.selectLoop;
+      if (S.selectLoop && loopHint) {
+        loopHint.textContent = S.loopA == null
+          ? '请点选起始小节（点同一小节两次可单小节循环）'
+          : ('已选第 ' + (S.loopA + 1) + ' 小节为起点，请继续点击结束小节');
+      }
+    }
+    if (!active) S.faster = false;
+    const fbtn = $('#faster');
+    if (fbtn) {
+      fbtn.hidden = !active;
+      fbtn.disabled = !active;
+      fbtn.setAttribute('aria-pressed', String(active && S.faster));
+    }
+    const hi = S.loopB ?? S.loopA;
+    for(const row of S.rows) for(const bar of row.bars) {
+      const sel = S.loopA != null && bar.i >= S.loopA && bar.i <= hi;
+      bar.area.classList.toggle('selected', sel);
+      if (bar.edgeL) bar.edgeL.setAttribute('visibility', sel && bar.i === S.loopA ? 'visible' : 'hidden');
+      if (bar.edgeR) bar.edgeR.setAttribute('visibility', sel && bar.i === hi ? 'visible' : 'hidden');
+    }
+    buildProgress();
   }
 
   function selectBar(bar) {
@@ -1079,7 +1331,7 @@
     paintViews();
     $('#maskMode').value = S.mask;
     $('#maskMode').onchange = e => {
-      S.mask = e.target.value; remember('mask',S.mask); build(); render();
+      S.mask = e.target.value; remember('mask',S.mask); build(); syncHud(); render();
     };
     const count = $('#countIn');
     count.setAttribute('aria-pressed',String(S.countIn));
@@ -1092,6 +1344,306 @@
       S.selectLoop = !S.selectLoop && S.loopB == null;
       S.loopA = S.loopB = null; updateLoop();
     };
+    if ($('#loopCancel')) {
+      $('#loopCancel').onclick = () => {
+        S.selectLoop = false; S.loopA = S.loopB = null; updateLoop();
+      };
+    }
+    function stepPiece(delta) {
+      if (!S.pieces?.length || !S.piece) return;
+      const idx = S.pieces.findIndex(p => p.no === S.piece.no);
+      const next = S.pieces[(idx + delta + S.pieces.length) % S.pieces.length];
+      if (!next) return;
+      const url = new URL(location.href);
+      url.searchParams.set('p', next.no);
+      history.replaceState(null, '', url);
+      load(next.no);
+    }
+    window._stepPiece = stepPiece;
+    if ($('#prevPiece')) $('#prevPiece').onclick = () => stepPiece(-1);
+    if ($('#nextPiece')) $('#nextPiece').onclick = () => stepPiece(1);
+    if ($('#restart')) {
+      $('#restart').onclick = () => {
+        if (S.wait) { resetWait(true); return; }
+        const target = S.loopA != null ? S.loopA * S.bpb : 0;
+        seekBeat(target);
+      };
+    }
+    const fasterBtn = $('#faster');
+    if (fasterBtn) {
+      fasterBtn.onclick = () => {
+        if (fasterBtn.disabled) return;
+        S.faster = !S.faster;
+        fasterBtn.setAttribute('aria-pressed', String(S.faster));
+      };
+    }
+
+    // 全局小节进度条：点击/拖动跳转 + 易错小节轮跳
+    const progTrack = $('#progTrack');
+    if (progTrack) {
+      let scrubbing = false, wasRun = false;
+      const beatAtClientX = clientX => {
+        const r = progTrack.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+        return frac * S.totalBeats;
+      };
+      progTrack.addEventListener('pointerdown', e => {
+        if (e.target.closest?.('.pflag')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        scrubbing = true;
+        wasRun = S.playing && !S.counting && !S.loading;
+        if (S.playing) pause();
+        try { progTrack.setPointerCapture(e.pointerId); } catch {}
+        seekBeat(beatAtClientX(e.clientX));
+      });
+      progTrack.addEventListener('pointermove', e => {
+        if (!scrubbing) return;
+        e.preventDefault();
+        seekBeat(beatAtClientX(e.clientX));
+      });
+      const endScrub = () => {
+        if (!scrubbing) return;
+        scrubbing = false;
+        if (wasRun) { resetDone(S.startBeat); play(false); }
+      };
+      progTrack.addEventListener('pointerup', endScrub);
+      progTrack.addEventListener('pointercancel', endScrub);
+    }
+    const flagBtn = $('#progFlagBtn');
+    if (flagBtn) {
+      flagBtn.onclick = () => {
+        const list = getFlags();
+        if (!list.length) return;
+        const curBeat = S.playing ? beatNow() : S.startBeat;
+        const nextBar = list.find(b => b * S.bpb > curBeat + 0.05) ?? list[0];
+        seekBeat(nextBar * S.bpb);
+      };
+    }
+
+    // 随机抽考模式：优先抽未练 → 练习中 → 全部，一键进入纯谱模考 + 预备拍 + 原速
+    function drawExamPiece() {
+      const levels = new Map();
+      document.querySelectorAll('#picks .pick').forEach(p => {
+        const no = p.querySelector('button[data-no]')?.dataset.no;
+        const lv = Number(p.querySelector('.mark')?.dataset.level || 0);
+        if (no) levels.set(no, lv);
+      });
+      const unpracticed = S.pieces.filter(p => (levels.get(p.no) || 0) === 0);
+      const learning = S.pieces.filter(p => (levels.get(p.no) || 0) === 1);
+      let pool = unpracticed.length ? unpracticed : (learning.length ? learning : S.pieces);
+      if (pool.length > 1 && S.piece) {
+        const filtered = pool.filter(p => p.no !== S.piece.no);
+        if (filtered.length) pool = filtered;
+      }
+      return pool[Math.floor(Math.random() * pool.length)] || S.pieces[0];
+    }
+    function startExam() {
+      if (!S.exam) {
+        S.examPrev = { mask: S.mask, countIn: S.countIn, bpm: S.bpm };
+      }
+      const chosen = drawExamPiece();
+      S.exam = true;
+      S.mask = 'exam';
+      S.countIn = true;
+      $('#maskMode').value = S.mask;
+      count.setAttribute('aria-pressed', 'true');
+      const url = new URL(location.href);
+      url.searchParams.set('p', chosen.no);
+      history.replaceState(null, '', url);
+      load(chosen.no, { keepExam: true, examBpm: true });
+    }
+    function exitExam() {
+      if (!S.exam) return;
+      const prev = S.examPrev || {};
+      S.exam = false;
+      S.examPrev = null;
+      if (prev.mask) { S.mask = prev.mask; $('#maskMode').value = S.mask; }
+      if (typeof prev.countIn === 'boolean') {
+        S.countIn = prev.countIn;
+        count.setAttribute('aria-pressed', String(S.countIn));
+      }
+      if (S.piece) {
+        try {
+          const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
+          const kb = mem[String(S.piece.no)];
+          S.bpm = typeof kb === 'number' ? Math.max(30, Math.min(240, Math.round(kb))) : S.piece.bpm;
+        } catch { S.bpm = S.piece.bpm; }
+      }
+      build(); syncHud(); render();
+    }
+    if ($('#examBtn')) $('#examBtn').onclick = startExam;
+    if ($('#examNext')) $('#examNext').onclick = startExam;
+    if ($('#examExit')) $('#examExit').onclick = exitExam;
+    if ($('#examPlay')) $('#examPlay').onclick = async () => {
+      if (S.playing) pause();
+      seekBeat(0);
+      resetDone(0);
+      await play(true);
+    };
+    if ($('#examPeek')) $('#examPeek').onclick = () => {
+      if (!S.exam) return;
+      S.mask = S.mask === 'exam' ? 'all' : 'exam';
+      $('#maskMode').value = S.mask;
+      build(); syncHud(); render();
+    };
+
+    // 等待模式（Wait Mode）：走到音符自动停住，弹对键或唱准音才推进
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const midiLabel = m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+    function waitBounds() {
+      const lo = S.loopA != null ? S.loopA * S.bpb : 0;
+      const hi = S.loopB != null ? loopEnd() : S.totalBeats;
+      let first = S.notes.findIndex(n => n.s >= lo - 1e-4 && n.s < hi - 1e-4);
+      let last = -1;
+      for (let i = S.notes.length - 1; i >= 0; i--) {
+        if (S.notes[i].s >= lo - 1e-4 && S.notes[i].s < hi - 1e-4) { last = i; break; }
+      }
+      if (first < 0) first = 0;
+      if (last < first) last = S.notes.length - 1;
+      return { first, last };
+    }
+    function syncWaitBar(feedback = '', kind = '') {
+      const bar = $('#waitBar'), btn = $('#waitBtn');
+      if (btn) btn.setAttribute('aria-pressed', String(S.wait));
+      if (!bar) return;
+      bar.hidden = !S.wait;
+      if (!S.wait) return;
+      const hintBtn = $('#waitHintBtn');
+      if (hintBtn) {
+        hintBtn.textContent = S.waitHint ? '琴键提示：开' : '琴键提示：关';
+        hintBtn.setAttribute('aria-pressed', String(S.waitHint));
+      }
+      const info = $('#waitInfo'), fb = $('#waitFb');
+      const r = S.waitRange || waitBounds();
+      const total = Math.max(1, r.last - r.first + 1);
+      if (S.waitDone) {
+        const tries = S.waitStats.ok + S.waitStats.wrong;
+        const acc = tries ? Math.round((S.waitStats.ok / tries) * 100) : 100;
+        if (info) info.textContent = '跟弹完成 · 共 ' + total + ' 音 · 准确率 ' + acc + '%';
+      } else {
+        const cur = S.notes[S.waitIdx];
+        const step = Math.max(1, S.waitIdx - r.first + 1);
+        if (cur && info) {
+          const sf = solfaOf(cur.p);
+          const targetTxt = S.mask === 'exam' ? '请看五线谱弹唱' : ('目标 ' + sf.name + '（' + midiLabel(cur.p) + '）');
+          info.textContent = '跟弹等待 · 第 ' + step + '/' + total + ' 音 · ' + targetTxt;
+        }
+      }
+      if (fb) {
+        fb.textContent = feedback;
+        fb.dataset.kind = kind;
+      }
+    }
+    function resetWait(fromStart = false) {
+      if (!S.notes.length) return;
+      S.waitRange = waitBounds();
+      S.waitDone = false;
+      S.waitStats = { ok: 0, wrong: 0 };
+      if (fromStart) {
+        S.waitIdx = S.waitRange.first;
+      } else {
+        const curBeat = S.playing ? beatNow() : S.startBeat;
+        const found = S.notes.findIndex((n, i) => i >= S.waitRange.first && i <= S.waitRange.last && n.s >= curBeat - 0.05);
+        S.waitIdx = found >= 0 ? found : S.waitRange.first;
+      }
+      S.curIndex = -2;
+      seekBeat(S.notes[S.waitIdx].s);
+      syncWaitBar('按小钢琴、电脑键盘或开麦唱准即可推进');
+      notifyState();
+    }
+    window._resetWait = resetWait;
+    function enterWait() {
+      if (S.playing) pause();
+      S.wait = true;
+      resetWait(false);
+    }
+    function exitWait() {
+      if (!S.wait) return;
+      S.wait = false;
+      S.waitDone = false;
+      S.curIndex = -2;
+      syncWaitBar();
+      render();
+      notifyState();
+    }
+    function advanceWait(msg, kind = 'ok') {
+      const r = S.waitRange || waitBounds();
+      if (S.waitIdx < r.last) {
+        S.waitIdx++;
+        S.curIndex = -2;
+        seekBeat(S.notes[S.waitIdx].s);
+        syncWaitBar(msg, kind);
+      } else {
+        S.waitDone = true;
+        S.curIndex = -2;
+        S.activeMidi = null;
+        syncWaitBar('本段全部命中！', 'ok');
+        notifyState();
+      }
+    }
+    window._handleWaitInput = (midi, opts = {}) => {
+      if (!S.wait || S.waitDone || !S.notes[S.waitIdx]) return false;
+      const target = S.notes[S.waitIdx];
+      const match = opts.ignoreOctave
+        ? (((midi - target.p) % 12) + 12) % 12 === 0
+        : midi === target.p;
+      if (match) {
+        S.waitStats.ok++;
+        advanceWait(opts.source === 'mic' ? '✓ 唱准命中' : '✓ 命中', 'ok');
+        return true;
+      }
+      if (opts.source !== 'mic') {
+        S.waitStats.wrong++;
+        const dir = midi < target.p ? '高一点 ↑' : '低一点 ↓';
+        syncWaitBar('按了 ' + solfaOf(midi).name + ' · 目标应' + dir, 'warn');
+      }
+      return false;
+    };
+    if ($('#waitBtn')) $('#waitBtn').onclick = () => { if (S.wait) exitWait(); else enterWait(); };
+    window._enterWait = enterWait;
+    window._setBpm = v => {
+      if (!S.piece) return;
+      const nv = Math.max(30, Math.min(240, Math.round(v)));
+      if (S.counting || S.loading) pause();
+      S.bpm = nv;
+      $('#bpm').value = nv;
+      if ($('#bpmn')) $('#bpmn').value = nv;
+      $('#speed').textContent = speedText(nv);
+      syncPresets();
+      render();
+    };
+    window._setMask = mode => {
+      if (!['all', 'reveal', 'exam'].includes(mode)) return;
+      S.mask = mode;
+      remember('mask', S.mask);
+      if ($('#maskMode')) $('#maskMode').value = mode;
+      build(); syncHud(); render();
+    };
+    window._markMastered = () => {
+      if (!S.piece) return;
+      const btn = document.querySelector('#picks button[data-no="' + S.piece.no + '"]');
+      const mark = btn?.parentElement?.querySelector('.mark');
+      if (mark) {
+        mark.dataset.level = '2';
+        mark.textContent = '✓';
+        mark.title = S.piece.title + ' · 已掌握';
+        mark.setAttribute('aria-label', mark.title);
+      }
+      remember('progress.' + S.piece.no, 2);
+      syncHud();
+    };
+    if ($('#waitExit')) $('#waitExit').onclick = exitWait;
+    if ($('#waitRestart')) $('#waitRestart').onclick = () => resetWait(true);
+    if ($('#waitSkip')) $('#waitSkip').onclick = () => { if (S.wait && !S.waitDone) advanceWait('已跳过此音', ''); };
+    if ($('#waitHintBtn')) $('#waitHintBtn').onclick = () => {
+      S.waitHint = !S.waitHint;
+      S.curIndex = -2;
+      paintAt(S.startBeat);
+      syncWaitBar();
+      notifyState();
+    };
+
     const score = $('#score');
     function peek(event,visible) {
       if(S.mask !== 'reveal' || !event.target.hasAttribute('data-i')) return;
@@ -1101,14 +1653,30 @@
     score.onpointerout = e => peek(e,false);
     score.onclick = e => {
       if (!isSheet()) return;
+      const head = e.target.closest?.('.bar-head');
+      if (head && !S.selectLoop) {
+        e.stopPropagation();
+        toggleFlag(+head.dataset.bar);
+        return;
+      }
       const {bar,beat} = scorePoint(e);
       if (S.selectLoop) { selectBar(bar); return; }
       const note = S.notes[e.target.dataset.i];
+      if (S.wait && note) {
+        S.waitIdx = note.index;
+        S.waitDone = false;
+        S.curIndex = -2;
+        seekBeat(note.s);
+        syncWaitBar();
+        window.SMF.note(note.p, Math.min(1.2, note.d * 60 / S.bpm));
+        return;
+      }
       const running = S.playing && !S.counting && !S.loading;
       seekBeat(note ? note.s : beat);
       if(note && !running) window.SMF.note(note.p,Math.min(1.2,note.d*60/S.bpm));
     };
   }
+  function resetWait(fromStart) { if (window._resetWait) window._resetWait(fromStart); }
 
   function wire() {
     wirePractice();
@@ -1148,6 +1716,7 @@
     });
 
     $('#play').addEventListener('click', async () => {
+      if (S.wait && $('#waitExit')) $('#waitExit').click();
       if (S.playing) { pause(); return; }
       if (S.startBeat >= S.totalBeats) seekBeat(0);
       resetDone(S.startBeat);
@@ -1185,17 +1754,36 @@
       $('#bpm').value = nv;
       if ($('#bpmn')) $('#bpmn').value = nv;
       $('#speed').textContent = speedText(nv);
+      syncPresets();
       render();
     }
     $('#bpm').addEventListener('input', e => setBpm(+e.target.value));
+    if ($('#bpmDown')) $('#bpmDown').addEventListener('click', () => setBpm(S.bpm - 5));
+    if ($('#bpmUp')) $('#bpmUp').addEventListener('click', () => setBpm(S.bpm + 5));
     if ($('#bpmn')) {
       $('#bpmn').addEventListener('change', e => setBpm(+e.target.value));
       $('#bpmn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+      $('#bpmn').addEventListener('dblclick', () => { if (S.piece) setBpm(S.piece.bpm); });
+    }
+    if ($('#speed')) {
+      $('#speed').addEventListener('dblclick', () => { if (S.piece) setBpm(S.piece.bpm); });
+    }
+    document.querySelectorAll('#presets button[data-rate]').forEach(b => b.addEventListener('click', () => {
+      if (!S.piece) return;
+      setBpm(Math.round(S.piece.bpm * (+b.dataset.rate)));
+    }));
+    if ($('#mix')) {
+      $('#mix').addEventListener('input', e => {
+        S.mix = Math.max(0, Math.min(100, Math.round(+e.target.value)));
+        remember('mix', String(S.mix));
+        if ($('#mixv')) $('#mixv').textContent = '人声 ' + S.mix + '%';
+      });
     }
 
     document.querySelectorAll('#seg button').forEach(b => b.addEventListener('click', async () => {
       const was = S.playing, beat = was && !S.loading && !S.counting ? beatNow() : S.startBeat;
       S.voice = b.dataset.m;
+      remember('voice', S.voice);
       syncHud();
       notifyState();
       for (const voice of voicesFor(S.voice)) void prefetchKit(voice);
@@ -1222,17 +1810,38 @@
       build(); syncHud(); render(); notifyState();
       if (audioWarmed) warmCurrent();
     });
-    $('#zoom').addEventListener('input', e => { S.scale = +e.target.value; applyScale(); render(); save(); });
+    $('#zoom').addEventListener('input', e => { S.scale = +e.target.value; applyScale(); render(); save(); syncHud(); });
+    if ($('#zoomReset')) {
+      $('#zoomReset').addEventListener('click', () => {
+        S.scale = 1; $('#zoom').value = 1; applyScale(); render(); save(); syncHud();
+      });
+    }
     $('#sync').addEventListener('input', e => {
       S.syncMs = +e.target.value;
       $('#syncv').textContent = (S.syncMs > 0 ? '+' : '') + S.syncMs + ' ms';
-      save(); render();
+      save(); render(); syncHud();
     });
+
+    // 更多设置浮层（缩放 / 预备拍 / 音画校准 / 快捷键速查）
+    const moreBtn = $('#moreBtn'), moreMenu = $('#moreMenu');
+    const openMore = v => {
+      if (!moreMenu || !moreBtn) return;
+      moreMenu.hidden = !v;
+      moreBtn.classList.toggle('on', v);
+      moreBtn.setAttribute('aria-expanded', String(v));
+    };
+    if (moreBtn && moreMenu) {
+      moreBtn.addEventListener('click', e => { e.stopPropagation(); openMore(moreMenu.hidden); });
+      document.addEventListener('click', e => {
+        if (!moreMenu.hidden && !e.target.closest?.('.more-wrap')) openMore(false);
+      });
+    }
 
     // 音画校准面板
     const pad = $('#syncpad'), mask = $('#syncmask'), sbtn = $('#syncbtn');
     const openPad = v => {
       if (!pad) return;
+      if (v) openMore(false);
       pad.classList.toggle('open', v);
       if (mask) mask.classList.toggle('open', v);
       if (sbtn) sbtn.classList.toggle('on', v);
@@ -1273,22 +1882,39 @@
       if (!dragging) return;
       dragging = false; stage.classList.remove('drag');
       if (!moved) {
-        if (S.selectLoop) selectBar(scorePoint(e).bar);
+        const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+        const head = hitEl?.closest?.('.bar-head');
+        if (head && !S.selectLoop) toggleFlag(+head.dataset.bar);
+        else if (S.selectLoop) selectBar(scorePoint(e).bar);
         else seekBeat(beatAtX(e.clientX));
       }
       if (wasPlaying) { resetDone(S.startBeat); play(false); }
     });
     stage.addEventListener('pointercancel', () => { dragging = false; stage.classList.remove('drag'); });
+    stage.addEventListener('wheel', e => {
+      if (isSheet()) return;
+      e.preventDefault();
+      const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / (V * S.sc);
+      seekBeat((S.playing ? beatNow() : S.startBeat) + delta * 1.4);
+    }, { passive: false });
     stage.addEventListener('dragstart', e => e.preventDefault());
     stage.addEventListener('selectstart', e => e.preventDefault());
     stage.addEventListener('contextmenu', e => e.preventDefault());
 
     window.addEventListener('resize', () => { build(); render(); });
     window.addEventListener('keydown', e => {
-      if (e.code === 'Escape' && pad && pad.classList.contains('open')) { openPad(false); return; }
+      if (e.code === 'Escape') {
+        if (moreMenu && !moreMenu.hidden) { openMore(false); return; }
+        if (pad && pad.classList.contains('open')) { openPad(false); return; }
+        if (S.selectLoop) { S.selectLoop = false; S.loopA = S.loopB = null; updateLoop(); return; }
+      }
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.altKey && e.code === 'ArrowLeft') { e.preventDefault(); window._stepPiece?.(-1); return; }
+      if (e.altKey && e.code === 'ArrowRight') { e.preventDefault(); window._stepPiece?.(1); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
+      else if (e.code === 'KeyR' && !$('#quizDialog')?.classList.contains('open')) { e.preventDefault(); $('#restart')?.click(); }
       else if (e.code === 'ArrowRight' || e.code === 'BracketRight') { e.preventDefault(); seekBeat((S.playing ? beatNow() : S.startBeat) + 1); }
       else if (e.code === 'ArrowLeft' || e.code === 'BracketLeft') { e.preventDefault(); seekBeat((S.playing ? beatNow() : S.startBeat) - 1); }
     });
@@ -1330,6 +1956,93 @@
     bpm: () => S.bpm,
     doPc: () => S.doPc || 0,
     activeMidi: () => S.activeMidi,
+    isPlaying: () => !!(S.playing && !S.loading && !S.counting),
+    isWaitMode: () => !!S.wait,
+    solfaOf: midi => solfaOf(midi),
+    currentTargetNote: () => {
+      const idx = S.wait && !S.waitDone ? S.waitIdx : S.curIndex;
+      const n = idx >= 0 ? S.notes[idx] : null;
+      if (!n) return null;
+      return {
+        index: n.index, p: n.p, s: n.s, d: n.d,
+        bar: Math.floor(n.s / S.bpb),
+        name: solfaOf(n.p).name,
+      };
+    },
+    scoringTargets: (delaySec = 0.18) => {
+      if (S.wait && !S.waitDone && S.notes[S.waitIdx]) {
+        const n = S.notes[S.waitIdx];
+        return [{ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb), name: solfaOf(n.p).name }];
+      }
+      if (!S.playing || S.loading || S.counting) return [];
+      const bNow = beatNow();
+      const bLag = Math.max(0, bNow - delaySec * S.bpm / 60);
+      const out = [];
+      const seen = new Set();
+      for (const b of [bLag, bNow]) {
+        const idx = S.notes.findIndex(n => b >= n.s - 0.02 && b < n.s + Math.max(n.d, 0.05));
+        if (idx >= 0 && !seen.has(idx)) {
+          seen.add(idx);
+          const n = S.notes[idx];
+          out.push({ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb), name: solfaOf(n.p).name });
+        }
+      }
+      return out;
+    },
+    inputNote: (midi, opts) => window._handleWaitInput ? window._handleWaitInput(midi, opts) : false,
+    flagBars: bars => {
+      if (!S.piece || !Array.isArray(bars) || !bars.length) return;
+      const key = String(S.piece.no);
+      const set = new Set(getFlags(key));
+      for (const b of bars) if (Number.isInteger(b) && b >= 0) set.add(b);
+      S.flags[key] = [...set].sort((a, b) => a - b);
+      remember('flags', JSON.stringify(S.flags));
+      paintFlags();
+      buildProgress();
+    },
+    allPieces: () => (S.pieces || []).slice(),
+    notesOf: no => notesOf(no),
+    currentNotes: () => S.notes.map(n => ({ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb) })),
+    pieceInfo: () => {
+      if (!S.piece) return null;
+      let minMidi = 127, maxMidi = 0;
+      for (const n of S.notes) { if (n.p < minMidi) minMidi = n.p; if (n.p > maxMidi) maxMidi = n.p; }
+      return {
+        no: S.piece.no, title: S.piece.title,
+        bars: Math.max(1, Math.ceil(S.totalBeats / S.bpb)), bpb: S.bpb,
+        bpm: S.piece.bpm, curBpm: S.bpm, noteCount: S.notes.length,
+        minMidi, maxMidi, mask: S.mask, doPc: S.doPc || 0, keyDoPc: S.keyDoPc || 0,
+      };
+    },
+    seekBeat: b => seekBeat(b),
+    setSpeedRate: rate => { if (S.piece && window._setBpm) window._setBpm(S.piece.bpm * rate); },
+    enterWait: () => { if (window._enterWait) window._enterWait(); },
+    setMask: mode => { if (window._setMask) window._setMask(mode); },
+    markMastered: () => { if (window._markMastered) window._markMastered(); },
+    playTonic: () => {
+      const midi = 60 + (S.keyDoPc || 0);
+      return window.SMF.playMidi(midi, 0.9, 'piano');
+    },
+    loopBar: barIdx => {
+      if (!S.piece || !Number.isInteger(barIdx) || barIdx < 0) return;
+      if (S.playing) pause();
+      S.loopA = barIdx;
+      S.loopB = barIdx;
+      S.selectLoop = false;
+      updateLoop();
+      seekBeat(barIdx * S.bpb);
+    },
+    onPlaybackEnd(fn) {
+      if (typeof fn !== 'function') return () => { };
+      END_SUBS.add(fn);
+      return () => END_SUBS.delete(fn);
+    },
+    pieceRange: () => {
+      if (!S.piece || !S.notes.length) return null;
+      let min = 127, max = 0;
+      for (const n of S.notes) { if (n.p < min) min = n.p; if (n.p > max) max = n.p; }
+      return { no: S.piece.no, min, max };
+    },
     subscribe(fn) {
       if (typeof fn !== 'function') return () => { };
       SUBS.add(fn);
@@ -1339,6 +2052,60 @@
       piano: (KITS.piano && KITS.piano.list.length) || 0,
       jennifer: (KITS.jennifer && KITS.jennifer.list.length) || 0,
     }),
+    async playMidi(midi, dur = 0.9, voiceOverride = 'piano') {
+      const ctx = ensureCtx();
+      const resumed = resumeAudio(ctx);
+      const voice = voiceOverride || 'piano';
+      await Promise.all(voicesFor(voice).map(v => loadKit(v, [midi])));
+      if (voice === 'jennifer' && !KITS.jennifer.list.length) await loadKit('piano', [midi]);
+      await resumed;
+      const now = ctx.currentTime;
+      S.previews = S.previews.filter(event => event.end > now);
+      return emit(midi, now + .01, Math.max(.08, dur), voice, .01, 0, S.previews);
+    },
+    hold(midi) {
+      const seq = S.previewSeq;
+      const ctx = ensureCtx();
+      const resumed = resumeAudio(ctx), voice = S.voice;
+      let released = false;
+      const active = [];
+      const stopAll = () => {
+        released = true;
+        for (const ev of active) {
+          if (typeof ev.release === 'function') ev.release();
+        }
+        active.length = 0;
+      };
+      (async () => {
+        await Promise.all(voicesFor(voice).map(v => loadKit(v, [midi])));
+        if (voice === 'jennifer' && !KITS.jennifer.list.length) await loadKit('piano', [midi]);
+        await resumed;
+        if (seq !== S.previewSeq) return;
+        const now = ctx.currentTime;
+        S.previews = S.previews.filter(event => event.end > now);
+        if (released) {
+          // 极速轻触在解码完成前就抬手：仍补一个短促清晰触键音，避免吞音
+          emit(midi, now + .008, .24, voice, .008, 0, S.previews);
+          return;
+        }
+        buses ||= PracticeAudio.room(ctx, master());
+        const levels = mixLevels(voice);
+        let played = false;
+        const startLayer = (kit, vocal, level) => {
+          if (!kit?.list.length || !(level > 0)) return;
+          const pitch = vocal ? pickVocalSample(kit.list, midi) : nearest(kit.list, midi);
+          const rate = 2 ** ((midi - pitch) / 12);
+          const ev = PracticeAudio.hold(ctx, vocal ? buses.vocal : buses.piano,
+            kit.bufs.get(pitch), rate, level, vocal);
+          S.previews.push(ev);
+          active.push(ev);
+          played = true;
+        };
+        if (voice !== 'piano') startLayer(KITS.jennifer, true, levels.vocal);
+        if (voice !== 'jennifer' || !played) startLayer(KITS.piano, false, played ? levels.piano : .9);
+      })().catch(() => {});
+      return { stop: stopAll };
+    },
     async note(midi, dur) {
       const seq = S.previewSeq;
       const ctx = ensureCtx();

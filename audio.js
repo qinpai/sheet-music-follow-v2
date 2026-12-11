@@ -113,5 +113,76 @@ const PracticeAudio = (() => {
     src.start(start,offset); src.stop(end + .005);
     return { src, g, end };
   }
-  return { inspect, rememberSample, preRoll, room, sound };
+
+  function findLoop(buffer, meta) {
+    if (meta.loop !== undefined) return meta.loop;
+    const pcm = buffer.getChannelData(0), hz = buffer.sampleRate;
+    const startIdx = Math.min(pcm.length - 1, Math.floor((meta.vowelAt + .18) * hz));
+    const endIdx = Math.max(startIdx, Math.floor((buffer.duration - .14) * hz));
+    if (endIdx - startIdx < Math.floor(.24 * hz)) { meta.loop = null; return null; }
+    const upZero = (from, to) => {
+      for (let i = Math.max(1, from); i < to; i++) {
+        if (pcm[i - 1] <= 0 && pcm[i] > 0) return i;
+      }
+      return -1;
+    };
+    const a = upZero(startIdx, Math.min(endIdx, startIdx + Math.floor(.08 * hz)));
+    const b = upZero(Math.max(startIdx + Math.floor(.22 * hz), endIdx - Math.floor(.08 * hz)), endIdx);
+    meta.loop = (a > 0 && b > a + Math.floor(.16 * hz)) ? { start: a / hz, end: b / hz } : null;
+    return meta.loop;
+  }
+
+  function hold(ctx, bus, buffer, rate, level, vocal, maxSec = 8) {
+    const meta = inspect(buffer);
+    const start = ctx.currentTime + .006;
+    const offset = meta.onset;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    let maxEnd = start + (buffer.duration - offset) / rate;
+    if (vocal) {
+      const loop = findLoop(buffer, meta);
+      if (loop) {
+        src.loop = true;
+        src.loopStart = loop.start;
+        src.loopEnd = loop.end;
+        maxEnd = start + maxSec;
+      }
+    }
+    const gain = level * (vocal ? meta.gain : 1);
+    const attack = vocal ? .022 : .006;
+    const rise = new Float32Array(24);
+    for (let i = 0; i < rise.length; i++) rise[i] = gain * Math.sin(Math.PI * .5 * i / 23);
+    g.gain.setValueCurveAtTime(rise, start, attack);
+    src.connect(g).connect(bus);
+    let stopped = false;
+    const event = { src, g, end: maxEnd };
+    src.onended = () => {
+      stopped = true;
+      event.end = ctx.currentTime;
+      try { src.disconnect(); g.disconnect(); } catch {}
+    };
+    src.start(start, offset);
+    if (src.loop) src.stop(maxEnd + .06);
+    event.release = (relSec) => {
+      if (stopped) return;
+      stopped = true;
+      const now = Math.max(start + .018, ctx.currentTime);
+      const rel = Math.max(.025, relSec || (vocal ? .07 : .095));
+      try {
+        if (g.gain.cancelAndHoldAtTime) g.gain.cancelAndHoldAtTime(now);
+        else {
+          const cur = g.gain.value;
+          g.gain.cancelScheduledValues(now);
+          g.gain.setValueAtTime(cur, now);
+        }
+        g.gain.linearRampToValueAtTime(0.0001, now + rel);
+      } catch {}
+      event.end = now + rel;
+      try { src.stop(now + rel + .015); } catch {}
+    };
+    return event;
+  }
+
+  return { inspect, rememberSample, preRoll, room, sound, hold };
 })();
