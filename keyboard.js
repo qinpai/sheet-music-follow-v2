@@ -197,14 +197,13 @@
     var smf = window.SMF;
     var v = smf && typeof smf.voice === 'function' ? smf.voice() : '';
     if (v === 'piano') return '钢琴音';
-    if (v === 'jennifer') return '女声唱名';
-    if (v === 'chengu') return '男声唱名';
+    if (v === 'jennifer') return '唱名人声';
     if (v === 'both') return '钢琴 + 唱名';
     return '等待音源';
   }
   var playEl = null;
   function syncFromPlayer() {
-    hint.textContent = '当前音色：' + voiceLabel();
+    hint.textContent = voiceLabel();
     var smf = window.SMF;
     if (!smf) return;
     if (typeof smf.doPc === 'function') {
@@ -250,6 +249,40 @@
     if (n <= 0) { held.delete(el); el.classList.remove('on'); }
     else held.set(el, n);
   }
+  const collapse = document.createElement('button');
+  cap.appendChild(collapse);
+  collapse.setAttribute('aria-controls', 'kb');
+  function fold(value) {
+    board.hidden = value;
+    collapse.textContent = value ? '展开' : '收起';
+    collapse.setAttribute('aria-expanded', String(!value));
+    if (!value) layout(false);
+  }
+  let folded = false;
+  try { folded = localStorage.getItem('smf2.fold') === '1'; } catch {}
+  fold(folded);
+  collapse.onclick = () => {
+    fold(!board.hidden);
+    try { localStorage.setItem('smf2.fold', board.hidden ? '1' : '0'); } catch {}
+  };
+  const keyCodes = ['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL'];
+  const pitches = [60,62,64,65,67,69,71,72,74];
+  const pressed = new Map();
+  window.addEventListener('keydown', e => {
+    const index = keyCodes.indexOf(e.code);
+    if (index < 0 || e.repeat || pressed.has(e.code) || e.ctrlKey || e.altKey || e.metaKey ||
+        e.target.isContentEditable || e.target.closest?.('input,textarea,select')) return;
+    const midi = pitches[index], el = keyEls.get(midi).el;
+    e.preventDefault();
+    pressed.set(e.code, el);
+    paint(el);
+    play(midi);
+  });
+  window.addEventListener('keyup', e => {
+    if (pressed.has(e.code)) unpaint(pressed.get(e.code));
+    pressed.delete(e.code);
+  });
+  window.addEventListener('blur', () => { pressed.forEach(unpaint); pressed.clear(); });
   function keyAt(x, y) {
     var el = document.elementFromPoint(x, y);
     while (el && el !== board) {

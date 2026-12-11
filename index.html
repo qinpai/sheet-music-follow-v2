@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>五线谱跟弹 · 线性滚动画布</title>
+<title>五线谱跟弹 · 考曲复习</title>
 <style>
   @font-face{
     font-family:'Bravura';
-    src:url('bravura.otf') format('opentype');
+    src:url('bravura-subset.otf') format('opentype');
     font-display:swap;
   }
   :root{
@@ -65,6 +65,7 @@
     font-size:16px; cursor:pointer; flex:none;
   }
   #play:active{transform:scale(.96)}
+  #play.loading{opacity:.72; box-shadow:0 0 0 3px var(--line)}
   .ctl{display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim)}
   input[type=range]{width:150px; accent-color:var(--stamp); background:transparent}
   #bpmn{width:50px; padding:1px 3px; border:1px solid var(--line); border-radius:4px; background:var(--paper); color:var(--ink); font:600 12px ui-monospace,monospace; text-align:center}
@@ -119,7 +120,8 @@
   #score .on{stroke:var(--stamp)}
   #score .head.on{fill:var(--stamp)}
   #score .head.hollow.on{fill:#fff;stroke:var(--stamp)}
-  #score .stem.on,#score .beam.on,#score .ledger.on,#score .flag.on{stroke:var(--stamp)}
+  #score .stem.on,#score .beam.on,#score .ledger.on{stroke:var(--stamp)}
+  #score .flag.on,#score .head.whole.on{fill:var(--stamp);stroke:none}
   #score .dot.on,#score .acc.on{fill:var(--stamp)}
   #score .lyr.on{fill:var(--stamp)}
   #score .od{fill:#111}
@@ -132,10 +134,12 @@
   .bar-thin{stroke:#3a3a3a; stroke-width:1}
   .bar-thick{stroke:#3a3a3a; stroke-width:3.4}
   .head{fill:#111}
-  .head.hollow{fill:none; stroke:#111; stroke-width:1.6}
+  .head.hollow{fill:var(--paper); stroke:#111; stroke-width:1.9}
+  .head.whole{font:52px Bravura;text-anchor:middle}
+  .whole-mask{fill:var(--paper);pointer-events:none}
   .stem{stroke:#111; stroke-width:1.5; stroke-linecap:round}
   .beam{stroke:#111; stroke-width:5; stroke-linecap:butt}
-  .flag{fill:none; stroke:#111; stroke-width:1.7; stroke-linecap:round}
+  .flag{font:52px Bravura;fill:#111}
   .dot{fill:#111}
   .acc{font:16px serif; fill:#111}
   .clef{font-family:'Bravura',serif; font-size:52px; fill:#222}
@@ -149,17 +153,44 @@
     .hint{font-size:11px}
     #play{width:46px;height:46px}
   }
+
+  #views{display:inline-flex;border:1px solid var(--edge);border-radius:20px;overflow:hidden}
+  #views button,#countIn,#loop,#maskMode,.kbc button{font:inherit;font-size:12px;cursor:pointer;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:18px;padding:5px 10px}
+  #views button{border:0;border-radius:0}
+  #views [aria-pressed=true],#countIn[aria-pressed=true],#loop[aria-pressed=true]{color:white;background:var(--stamp)}
+  #mastered,.bar-number{font:12px system-ui;color:#496553;fill:var(--dim)}
+  .pick{display:inline-flex;align-items:center;flex:none;border:1px solid var(--edge);border-radius:20px;background:var(--paper)}
+  #picks .pick button{border:0}
+  #picks .mark{padding:5px 8px;color:var(--dim)}
+  #picks .mark[data-level="1"]{color:var(--stamp)}
+  #picks .mark[data-level="2"]{color:#43664c}
+  #stage{flex:0 1 auto;min-height:0;margin:auto 0}
+  #wrap{pointer-events:auto}
+  #stage.sheet{flex:1 1 0;margin:5px 0;touch-action:pan-y;cursor:pointer}
+  .sheet #wrap{overflow:auto;display:block;scrollbar-gutter:stable}
+  #stage:not(.sheet) #wrap{mask-image:linear-gradient(to right,transparent,var(--ink) 3%,var(--ink) 97%,transparent)}
+  .sheet #score{margin-inline:auto}.kbc{position:sticky;left:0}
+  .sheet #line,#kb[hidden]{display:none}
+  .acc,.rest,.meter{font:52px Bravura;fill:var(--ink)}
+  .weak{stroke:var(--line);stroke-dasharray:2 5;opacity:.55}
+  .loop-area{fill:transparent}.loop-area.selected{fill:#b4472f16}
+  .cursor{stroke:var(--stamp);stroke-width:1.7;pointer-events:none}
+  #score .staff,#score .weak{pointer-events:none}
+  #score .head.hollow,#score .head.whole{pointer-events:all}
+  #score[data-mask="exam"] :is(.lyr,.od),#score[data-mask="reveal"] .future:not(.peek){opacity:0}
+  #countBadge:not(:empty){position:absolute;top:8px;right:20px;border-radius:20px;background:var(--stamp);color:white;padding:3px 14px;pointer-events:none}
+  @media(max-width:639px){header,footer{padding:5px 8px}.trow,.row{gap:5px}.hint{display:none}#speed{display:none}footer{gap:4px}input[type=range]{width:74px}}
 </style>
 </head>
 <body>
 <header>
-  <div class="trow"><span id="title"></span><span id="sub"></span><label style="margin-left:auto;font-size:12px;color:var(--dim)">唱名 <select id="mode" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"><option value="fixed">固定</option><option value="key">首调</option></select> 1=<select id="key" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"></select></label></div>
+  <div class="trow"><span id="title"></span><span id="mastered"></span><span id="sub"></span><label style="margin-left:auto;font-size:12px;color:var(--dim)">唱名 <select id="mode" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"><option value="fixed">固定</option><option value="key">首调</option></select> 1=<select id="key" style="font:12px inherit;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 4px"></select></label><select id="maskMode" aria-label="唱名遮罩"><option value="all">全显</option><option value="reveal">走到再现</option><option value="exam">纯谱模考</option></select><span id="views"><button data-view="sheet">乐谱</button><button data-view="scroll">滚动</button></span></div>
   <div id="picks"></div>
 </header>
 
 <div id="stage">
   <div id="wrap"><svg id="score" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <div id="line"></div>
+  <output id="countBadge"></output><div id="line"></div>
 </div>
 
   <section id="keys" aria-label="小钢琴">
@@ -176,15 +207,14 @@
   <div class="row">
     <div id="seg">
       <button data-m="piano">钢琴</button>
-      <button data-m="jennifer">女声</button>
-      <button data-m="chengu">男声</button>
+      <button data-m="jennifer">人声</button>
       <button data-m="both">钢琴+人声</button>
     </div>
     <div class="ctl">缩放 <input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"></div>
-    <button id="metro" type="button" aria-pressed="false">节拍器</button>
+    <button id="countIn">预备拍</button><button id="loop">循环</button><label class="ctl"><input id="faster" type="checkbox" disabled>渐进 +5</label><button id="metro" type="button" aria-pressed="false">节拍器</button>
     <button id="syncbtn" type="button">音画校准</button>
   </div>
-  <div class="hint">拖住谱面向左右拖：往右拖回到前一小节，往左拖往后走；点一下则是直接定位。空格播放/暂停，←/→ 或 [/] 前后一拍。</div>
+  <div class="hint">点音符试听，点空白定位。滚动视图可左右拖动。空格播放/暂停，←/→ 或 [/] 前后一拍。</div>
 </footer>
 
 <div id="syncmask"></div>
@@ -199,8 +229,14 @@
   <div class="hint" style="margin-top:10px">一边播放一边拖这条滑杆，边听边看，音符与红线对齐就停手。没有标准值，凭感觉调即可，调好会自动记住。</div>
 </div>
 
-<script src="player.js?v=20261211"></script>
-<script src="keyboard.js?v=20261211"></script>
+<script>
+  if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js?v=20261211v7').catch(() => {});
+  }
+</script>
+<script src="audio.js?v=20261211v7"></script>
+<script src="player.js?v=20261211v7"></script>
+<script src="keyboard.js?v=20261211v7"></script>
 </body>
 </html>
 

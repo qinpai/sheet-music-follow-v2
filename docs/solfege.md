@@ -28,14 +28,13 @@
 | 音色 | 演唱者 | 音域 | 样本数 | 说明 |
 |---|---|---|---|---|
 | `jennifer`（女声） | Jennifer（源仓库作者 Chengu Wang 的夫人，业余歌手） | C3–B5（MIDI 48–83） | 36 | 每个半音一个音节，共三个八度 |
-| `chengu`（男声） | Chengu Wang（源仓库作者，程序员，非职业歌手） | C2–A5（MIDI 36–81） | 46 | 同上 |
 
-采样源仓库：<https://github.com/wcgbg/solfege-samples>（GPL-3.0）。本仓库把该采样按每音约 2 秒切成单个 WAV，并以 MIDI 音高编号命名，例如 `samples/jennifer/61.wav` 就是女声在 C#4 上唱的 `ga`。
+采样源仓库：<https://github.com/wcgbg/solfege-samples>（GPL-3.0）。发布版将单音编码为 96 kbps 单声道 MP3，按 MIDI 音高打包到 `samples/jennifer.json`，其中 61 号条目是 Jennifer 在 C#4 唱的 `ga`。
 
 ## 许可
 
 - 人声采样：GPL-3.0，随仓库发布，见 `THIRD-PARTY-NOTICES.md`。
-- 本仓库其余代码：因包含 GPL-3.0 采样，整仓库按 GPL-3.0 发布；如需 MIT 版本，请删除 `samples/jennifer/`、`samples/chengu/` 后使用。
+- 本仓库整体按 GPL-3.0 发布。独立使用自研代码时，见 `THIRD-PARTY-NOTICES.md`。
 
 ## 音准核对
 
