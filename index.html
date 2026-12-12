@@ -110,7 +110,7 @@
     position:relative; flex:1 1 auto; height:10px; border-radius:999px; background:#ede4d1; overflow:visible;
   }
   .pitch-ok-zone{
-    position:absolute; left:15%; width:70%; top:0; bottom:0; border-radius:999px;
+    position:absolute; left:16.7%; width:66.6%; top:0; bottom:0; border-radius:999px;
     background:rgba(67,102,76,.18);
   }
   .pitch-center{
@@ -802,13 +802,13 @@
     </div>
   </div>
   <div class="pitch-gauge-wrap">
-    <span>-50¢</span>
+    <span>-75¢</span>
     <div class="pitch-gauge">
       <div class="pitch-ok-zone"></div>
       <div class="pitch-center"></div>
       <div id="pitchNeedle" data-state="idle"></div>
     </div>
-    <span>+50¢</span>
+    <span>+75¢</span>
   </div>
   <div class="pitch-foot">
     <span id="pitchErr" hidden></span>
@@ -1014,7 +1014,7 @@
         <div class="pr-kpi-sub" id="prWeakSub">—</div>
       </div>
     </div>
-    <div class="pr-sec-hd">逐音音分曲线<span>绿带为 ±35¢ 精准区（±45¢ 内计命中）· 点击音点定位</span></div>
+    <div class="pr-sec-hd">逐音音分曲线<span>绿带为 ±50¢ 舒适区（±60¢ 内计命中）· 点击音点定位</span></div>
     <div class="pr-chart-box"><svg id="prCurve" viewBox="0 0 500 148" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div class="pr-sec-hd">小节音准热力图<span>显示最偏音误差 · 点击任意小节直接跳转</span></div>
     <div id="prHeatmap"></div>
@@ -1029,13 +1029,13 @@
 
 <script>
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=20261212v18').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=20261212v19').catch(() => {});
   }
 </script>
-<script src="audio.js?v=20261212v18"></script>
-<script src="player.js?v=20261212v18"></script>
-<script src="keyboard.js?v=20261212v18"></script>
-<script src="pitch.js?v=20261212v18"></script>
-<script src="quiz.js?v=20261212v18"></script>
+<script src="audio.js?v=20261212v19"></script>
+<script src="player.js?v=20261212v19"></script>
+<script src="keyboard.js?v=20261212v19"></script>
+<script src="pitch.js?v=20261212v19"></script>
+<script src="quiz.js?v=20261212v19"></script>
 </body>
 </html>

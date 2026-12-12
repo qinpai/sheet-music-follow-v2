@@ -1,4 +1,4 @@
-const VERSION = '20261212v18';
+const VERSION = '20261212v19';
 const SAMPLE_VERSION = '20261211v16';
 const CACHE_NAME = 'smf2-' + VERSION;
 const scope = new URL(self.registration.scope);

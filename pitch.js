@@ -53,7 +53,7 @@
       sumSq += v * v;
     }
     const rms = Math.sqrt(sumSq / n);
-    if (rms < 0.004) return { rms, pitch: null };
+    if (rms < 0.0025) return { rms, pitch: null };
 
     // 2. 轻量 1 阶低通滤波（~950 Hz）压制高频齿音与 3 次以上泛音，保留人声基频
     const buf = new Float32Array(n);
@@ -99,9 +99,9 @@
         globalTau = tau;
       }
     }
-    if (globalTau < 0 || globalMin > 0.34) return { rms, pitch: null };
+    if (globalTau < 0 || globalMin > 0.40) return { rms, pitch: null };
 
-    const acceptLimit = Math.min(0.26, Math.max(0.11, globalMin * 1.48));
+    const acceptLimit = Math.min(0.30, Math.max(0.13, globalMin * 1.52));
     let bestTau = globalTau;
     for (let tau = tauMin; tau <= tauMax; tau++) {
       if (cmnd[tau] <= acceptLimit) {
@@ -148,19 +148,19 @@
   }
 
   function steadyCents(samples) {
-    // 过滤起音辅音滑音与换音过渡帧：取最靠近基准的稳定 50% 帧求中位数
+    // 过滤起音辅音滑音与换音过渡帧：取最靠近基准的稳定 45% 帧求中位数
     const sorted = samples.slice().sort((a, b) => Math.abs(a) - Math.abs(b));
-    const keep = sorted.slice(0, Math.max(1, Math.ceil(sorted.length * 0.55)));
+    const keep = sorted.slice(0, Math.max(1, Math.ceil(sorted.length * 0.45)));
     return Math.round(median(keep));
   }
 
   function computeSummary() {
     const notes = [...P.noteStats.values()]
-      .filter(v => v.samples.length >= 2)
+      .filter(v => v.samples.length >= 1)
       .sort((a, b) => a.index - b.index)
       .map(v => {
         const med = steadyCents(v.samples);
-        return { ...v, cents: med, ok: Math.abs(med) <= 45 };
+        return { ...v, cents: med, ok: Math.abs(med) <= 60 };
       });
     if (!notes.length) return null;
     const hit = notes.filter(n => n.ok).length;
@@ -212,13 +212,13 @@
     const coverage = summary.total / Math.max(1, totalPieceNotes);
     const totalBars = info?.bars || Math.max(1, ...summary.notes.map(n => n.bar + 1));
     const unmeasuredBarRatio = Math.max(0, totalBars - summary.byBar.size) / Math.max(1, totalBars);
-    const bigErrNotes = summary.notes.filter(n => Math.abs(n.cents) >= 90);
+    const bigErrNotes = summary.notes.filter(n => Math.abs(n.cents) >= 110);
     const bigErrRatio = bigErrNotes.length / summary.total;
     const missNotes = summary.notes.filter(n => !n.ok);
     const isSlow = info && info.curBpm <= Math.round(info.bpm * 0.82);
 
-    // 情况 8：达标过关（高覆盖 + 高命中 + 整体波动稳）
-    if (coverage >= 0.6 && summary.avgAbs < 32 && (summary.pct >= 90 || (summary.pct >= 85 && summary.weakBars.length === 0))) {
+    // 情况 8：达标过关（宽松视唱标准：覆盖达标 + 整体稳 + 高命中）
+    if (coverage >= 0.45 && summary.avgAbs < 45 && (summary.pct >= 80 || (summary.pct >= 75 && summary.weakBars.length === 0))) {
       if (info && info.curBpm < info.bpm - 2) {
         items.push({
           kind: 'ok', tag: '慢速达标',
@@ -242,17 +242,17 @@
       return items;
     }
 
-    // 情况 3：大量偏差 ≥ 90¢（节奏拖慢或相邻音唱错）
-    if (bigErrRatio >= 0.3) {
+    // 情况 3：大量偏差 ≥ 110¢（节奏拖慢或相邻音唱错）
+    if (bigErrRatio >= 0.35) {
       items.push({
         kind: 'err', tag: '节奏 / 错音',
-        text: '有 ' + bigErrNotes.length + ' 个音偏差超 1 个半音（≥90¢），多半不是微跑调而是跟慢半拍或相邻音唱串；建议先开「跟弹」逐音核准音高。',
+        text: '有 ' + bigErrNotes.length + ' 个音偏差超 1 个半音（≥110¢），多半不是微跑调而是跟慢半拍或相邻音唱串；建议先开「跟弹」逐音核准音高。',
         action: { label: '开跟弹逐音练', run: () => { closeReportModal(); smf?.enterWait?.(); } },
       });
     }
 
     // 情况 2：漏采过多 / 音量偏轻
-    if (coverage < 0.5 || unmeasuredBarRatio > 0.4) {
+    if (coverage < 0.4 || unmeasuredBarRatio > 0.5) {
       items.push({
         kind: 'warn', tag: '录入偏少',
         text: '全曲 ' + totalPieceNotes + ' 音只录到 ' + summary.total + ' 音（' + Math.round(coverage * 100) + '%），可能是离麦偏远、声音偏轻或短音过快；建议戴耳机靠近麦并先慢练。',
@@ -261,7 +261,7 @@
     }
 
     // 情况 4：整体系统性偏低 / 偏高（排除被大量大错音主导的情况）
-    if (bigErrRatio < 0.45 && Math.abs(summary.avgSigned) >= 20) {
+    if (bigErrRatio < 0.45 && Math.abs(summary.avgSigned) >= 28) {
       const sameDir = summary.notes.filter(n => (summary.avgSigned < 0 ? n.cents < 0 : n.cents > 0)).length;
       if (sameDir / summary.total >= 0.65) {
         if (summary.avgSigned < 0) {
@@ -281,7 +281,7 @@
     }
 
     // 情况 5：音高起伏不稳
-    if (bigErrRatio < 0.3 && Math.abs(summary.avgSigned) <= 15 && summary.avgAbs >= 35) {
+    if (bigErrRatio < 0.35 && Math.abs(summary.avgSigned) <= 20 && summary.avgAbs >= 48) {
       items.push({
         kind: 'warn', tag: '音高不稳',
         text: '总体音高中心对，但个别音忽高忽低（平均波动 ±' + summary.avgAbs + '¢）；建议降速拖稳长音，盯住绿色区练稳气息。',
@@ -315,7 +315,7 @@
     }
 
     // 情况 7：局部卡壳（整体已稳，1–3 个小节偏音）
-    if (summary.pct >= 65 && summary.pct < 90 && summary.weakBars.length >= 1 && summary.weakBars.length <= 3) {
+    if (summary.pct >= 60 && summary.pct < 80 && summary.weakBars.length >= 1 && summary.weakBars.length <= 3) {
       const w0 = summary.worstBar ?? summary.weakBars[0];
       items.push({
         kind: 'info', tag: '定点攻克',
@@ -400,7 +400,7 @@
   function renderRingSvg(svg, pct) {
     svg.replaceChildren();
     const r = 34, cx = 44, cy = 44, circ = 2 * Math.PI * r;
-    const tone = pct >= 80 ? 'var(--ok)' : (pct >= 60 ? '#b7791f' : 'var(--stamp)');
+    const tone = pct >= 75 ? 'var(--ok)' : (pct >= 55 ? '#b7791f' : 'var(--stamp)');
     const add = (tag, attrs, text) => {
       const el = document.createElementNS(NS, tag);
       for (const k in attrs) el.setAttribute(k, attrs[k]);
@@ -422,8 +422,8 @@
     const W = 500, H = 148, padL = 36, padR = 14, padT = 16, padB = 24;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const yOfCents = c => {
-      const clamped = Math.max(-60, Math.min(60, c));
-      return padT + ((60 - clamped) / 120) * plotH;
+      const clamped = Math.max(-75, Math.min(75, c));
+      return padT + ((75 - clamped) / 150) * plotH;
     };
     const xOfIdx = i => notes.length <= 1 ? (padL + plotW / 2) : (padL + (i / (notes.length - 1)) * plotW);
     const add = (tag, attrs, text, parent = svg) => {
@@ -434,10 +434,10 @@
       return el;
     };
 
-    // ±35¢ 舒适绿色音准带（贴合普通视唱标准）
-    const yHi = yOfCents(35), yLo = yOfCents(-35), yZero = yOfCents(0);
+    // ±50¢ 舒适绿色音准带（贴合普通音乐课视唱标准）
+    const yHi = yOfCents(50), yLo = yOfCents(-50), yZero = yOfCents(0);
     add('rect', { x: padL, y: yHi, width: plotW, height: yLo - yHi, fill: 'rgba(67,102,76,.12)', rx: 3 });
-    for (const [val, lbl] of [[50, '+50¢'], [0, '0¢'], [-50, '-50¢']]) {
+    for (const [val, lbl] of [[60, '+60¢'], [0, '0¢'], [-60, '-60¢']]) {
       const y = yOfCents(val);
       add('line', {
         x1: padL, x2: W - padR, y1: y, y2: y,
@@ -469,7 +469,7 @@
     // 音符散点（点击可直跳对应音符）
     notes.forEach((n, i) => {
       const x = xOfIdx(i), y = yOfCents(n.cents);
-      const color = Math.abs(n.cents) <= 35 ? 'var(--ok)' : (Math.abs(n.cents) <= 50 ? '#b7791f' : 'var(--stamp)');
+      const color = Math.abs(n.cents) <= 50 ? 'var(--ok)' : (Math.abs(n.cents) <= 65 ? '#b7791f' : 'var(--stamp)');
       const dot = add('circle', {
         cx: x, cy: y, r: notes.length > 35 ? 3.8 : 4.8,
         fill: color, stroke: '#fffdf7', 'stroke-width': 1.5, class: 'pr-dot',
@@ -502,12 +502,12 @@
         } else {
           const wc = item.worstCents;
           const sign = wc > 0 ? '+' : '';
-          if (Math.abs(wc) >= 100) {
+          if (Math.abs(wc) >= 115) {
             cls = 'bad';
             sub = '错音/慢拍';
             tip = '第 ' + (b + 1) + ' 小节 · 最偏 ' + sign + wc + '¢（疑似错音或慢拍）· 点击跳转';
           } else {
-            cls = Math.abs(wc) > 55 ? 'bad' : 'warn';
+            cls = Math.abs(wc) > 75 ? 'bad' : 'warn';
             sub = sign + wc + '¢';
             tip = '第 ' + (b + 1) + ' 小节 · 最偏 ' + sign + wc + '¢ · 点击跳转';
           }
@@ -539,7 +539,7 @@
       if (contentEl) contentEl.hidden = false;
       renderRingSvg($('#prRing'), summary.pct);
       $('#prHitSub').textContent = summary.hit + ' / ' + summary.total + ' 音命中';
-      const tend = Math.abs(summary.avgSigned) <= 8 ? '整体稳定 ✓'
+      const tend = Math.abs(summary.avgSigned) <= 15 ? '整体稳定 ✓'
         : (summary.avgSigned < 0 ? '整体略偏低 ↓' : '整体略偏高 ↑');
       $('#prBiasVal').textContent = '平均 ±' + summary.avgAbs + '¢';
       $('#prBiasSub').textContent = tend;
@@ -587,8 +587,8 @@
     }
     if (needle) {
       if (typeof cents === 'number') {
-        const clamped = Math.max(-50, Math.min(50, cents));
-        needle.style.left = (50 + clamped).toFixed(1) + '%';
+        const clamped = Math.max(-75, Math.min(75, cents));
+        needle.style.left = (50 + (clamped / 75) * 50).toFixed(1) + '%';
         needle.dataset.state = state;
         needle.style.opacity = '1';
       } else {
@@ -675,10 +675,10 @@
 
     if (!res) {
       P.silentFrames++;
-      if (P.silentFrames > 6) {
+      if (P.silentFrames > 10) {
         P.recent.length = 0;
         P.holdStart = 0;
-        const msg = rms >= 0.004 ? '有声音，请稳定唱出元音…' : '请唱出音高…';
+        const msg = rms >= 0.0025 ? '有声音，请稳定唱出元音…' : '请唱出音高…';
         updateGauge(null, msg, targetText, 'idle');
       }
       P.raf = requestAnimationFrame(tick);
@@ -694,8 +694,8 @@
 
     let cents;
     let matchedTarget = target;
-    // 播放跟唱时考虑 ~180ms 人耳-发声延迟：在延迟窗口内优先匹配最贴近当前音高的相邻音符
-    const candidates = smf?.scoringTargets ? smf.scoringTargets(0.18) : (target ? [target] : []);
+    // 播放跟唱时考虑双向延迟窗口（滞后 300ms ~ 提前 100ms）：优先匹配最贴近当前音高的相邻音符
+    const candidates = smf?.scoringTargets ? smf.scoringTargets(0.30, 0.10) : (target ? [target] : []);
     if (candidates.length) {
       let best = candidates[0], bestC = centsDiff(smoothMidi, best.p, P.ignoreOctave);
       for (let i = 1; i < candidates.length; i++) {
@@ -713,7 +713,7 @@
     const shownTargetText = matchedTarget
       ? ('目标 ' + matchedTarget.name + '（' + midiName(matchedTarget.p) + '）')
       : '自由校音';
-    const state = Math.abs(cents) <= 35 ? 'ok' : (cents < 0 ? 'low' : 'high');
+    const state = Math.abs(cents) <= 50 ? 'ok' : (cents < 0 ? 'low' : 'high');
     const sign = cents > 0 ? '+' : '';
     updateGauge(cents, '唱出 ' + sol + '（' + midiName(nearestMidi) + ' ' + sign + cents + '¢）', shownTargetText, state);
 
@@ -724,17 +724,17 @@
         rec = { index: matchedTarget.index, bar: matchedTarget.bar, s: matchedTarget.s, p: matchedTarget.p, name: matchedTarget.name, samples: [] };
         P.noteStats.set(matchedTarget.index, rec);
       }
-      if (Math.abs(cents) <= 220) rec.samples.push(cents);
+      if (Math.abs(cents) <= 240) rec.samples.push(cents);
     }
 
-    // 与跟弹等待模式联动：唱准目标音（±45¢）持续 140ms 自动推进下一音
+    // 与跟弹等待模式联动：唱准目标音（±60¢）持续 95ms 自动推进下一音
     if (target && smf?.isWaitMode?.()) {
       const waitCents = centsDiff(smoothMidi, target.p, P.ignoreOctave);
-      if (Math.abs(waitCents) <= 45 && now - P.lastAdvanceAt > 360) {
+      if (Math.abs(waitCents) <= 60 && now - P.lastAdvanceAt > 280) {
         if (P.holdTargetIdx !== target.index) {
           P.holdTargetIdx = target.index;
           P.holdStart = now;
-        } else if (now - P.holdStart >= 140) {
+        } else if (now - P.holdStart >= 95) {
           P.lastAdvanceAt = now;
           P.holdStart = 0;
           P.holdTargetIdx = -1;

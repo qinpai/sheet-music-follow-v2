@@ -2163,7 +2163,7 @@
         name: solfaOf(n.p).name,
       };
     },
-    scoringTargets: (delaySec = 0.18) => {
+    scoringTargets: (delaySec = 0.30, leadSec = 0.10) => {
       if (S.wait && !S.waitDone && S.notes[S.waitIdx]) {
         const n = S.notes[S.waitIdx];
         return [{ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb), name: solfaOf(n.p).name }];
@@ -2171,10 +2171,12 @@
       if (!S.playing || S.loading || S.counting) return [];
       const bNow = beatNow();
       const bLag = Math.max(0, bNow - delaySec * S.bpm / 60);
+      const bMid = Math.max(0, bNow - delaySec * 0.5 * S.bpm / 60);
+      const bLead = Math.min(S.totalBeats, bNow + leadSec * S.bpm / 60);
       const out = [];
       const seen = new Set();
-      for (const b of [bLag, bNow]) {
-        const idx = S.notes.findIndex(n => b >= n.s - 0.02 && b < n.s + Math.max(n.d, 0.05));
+      for (const b of [bLag, bMid, bNow, bLead]) {
+        const idx = S.notes.findIndex(n => b >= n.s - 0.03 && b < n.s + Math.max(n.d, 0.06));
         if (idx >= 0 && !seen.has(idx)) {
           seen.add(idx);
           const n = S.notes[idx];
