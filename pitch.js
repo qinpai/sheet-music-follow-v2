@@ -11,10 +11,13 @@
     ignoreOctave: true,
     deviceId: '',
     ctx: null,
+    ownsCtx: false,
     stream: null,
     source: null,
     analyser: null,
+    silentGain: null,
     buf: null,
+    byteBuf: null,
     raf: 0,
     recent: [],
     noteStats: new Map(), // noteIndex -> { index, bar, s, p, name, samples: number[] }
@@ -29,6 +32,10 @@
     lastSignalAt: 0,
     silentFrames: 0,
   };
+
+  const UA = navigator.userAgent || '';
+  const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(UA);
+  const IS_IN_APP = /MicroMessenger|QQ\/|MQQBrowser.*TBS|DingTalk|Weibo|AlipayClient|aweme|ByteLocale/i.test(UA);
 
   function midiName(m) {
     return NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
@@ -61,7 +68,7 @@
     }
 
     const half = n >> 1;
-    const tauMin = Math.max(20, Math.floor(sampleRate / 920));
+    const tauMin = Math.max(8, Math.floor(sampleRate / 980));
     const tauMax = Math.min(half - 2, Math.ceil(sampleRate / 75));
     if (tauMax <= tauMin) return { rms, pitch: null };
 
@@ -615,28 +622,46 @@
     } catch {}
   }
 
+  function readTimeDomain(analyser, outFloat) {
+    if (typeof analyser.getFloatTimeDomainData === 'function') {
+      analyser.getFloatTimeDomainData(outFloat);
+      return;
+    }
+    if (!P.byteBuf || P.byteBuf.length !== outFloat.length) {
+      P.byteBuf = new Uint8Array(outFloat.length);
+    }
+    analyser.getByteTimeDomainData(P.byteBuf);
+    for (let i = 0; i < outFloat.length; i++) {
+      outFloat[i] = (P.byteBuf[i] - 128) / 128;
+    }
+  }
+
   function tick() {
     if (!P.active || !P.analyser) return;
     if (P.ctx && P.ctx.state === 'suspended') {
       P.ctx.resume().catch(() => {});
     }
-    P.analyser.getFloatTimeDomainData(P.buf);
+    readTimeDomain(P.analyser, P.buf);
     const { rms, pitch: res } = yinDetect(P.buf, P.ctx.sampleRate);
     updateLevel(rms);
 
     const now = performance.now();
     const errEl = $('#pitchErr');
+    const retryBtn = $('#pitchRetry');
     if (rms > 0.001) {
       P.everHeardSignal = true;
       P.lastSignalAt = now;
       if (errEl && !errEl.hidden && errEl.dataset.kind === 'no-signal') {
         errEl.hidden = true;
         errEl.textContent = '';
+        if (retryBtn) retryBtn.hidden = true;
       }
-    } else if (!P.everHeardSignal && now - P.startedAt > 2800 && errEl) {
+    } else if (!P.everHeardSignal && now - P.startedAt > 3000 && errEl) {
       errEl.hidden = false;
       errEl.dataset.kind = 'no-signal';
-      errEl.textContent = '未检测到麦克风输入音量：请切换上方麦克风设备，或在系统 Chrome/Edge 打开 http://127.0.0.1:8000/ 并检查系统隐私权限';
+      errEl.textContent = IS_MOBILE
+        ? '已连上麦克风但暂未收到声音：请靠近手机麦克风唱出音高，或检查蓝牙耳机/系统静音'
+        : '未检测到麦克风输入音量：请切换上方麦克风设备，或检查系统输入音量与隐私权限';
     }
 
     const smf = window.SMF;
@@ -723,85 +748,232 @@
     P.raf = requestAnimationFrame(tick);
   }
 
+  function getLegacyUserMedia() {
+    return navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia || null;
+  }
+
+  function callGetUserMedia(constraints) {
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      return navigator.mediaDevices.getUserMedia(constraints);
+    }
+    const legacy = getLegacyUserMedia();
+    if (legacy) {
+      return new Promise((resolve, reject) => legacy.call(navigator, constraints, resolve, reject));
+    }
+    const err = new Error('getUserMedia unavailable');
+    err.name = 'UnsupportedError';
+    return Promise.reject(err);
+  }
+
+  async function queryMicPermission() {
+    try {
+      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        const res = await navigator.permissions.query({ name: 'microphone' });
+        return res?.state || 'unknown';
+      }
+    } catch {}
+    return 'unknown';
+  }
+
+  async function diagnoseMicError(err, stage) {
+    const name = err?.name || 'UnknownError';
+    if (stage === 'audio') {
+      return '麦克风已授权，但音频通道初始化失败（' + name + '）：请断开蓝牙耳机或刷新页面后点「重试」';
+    }
+    if (window.isSecureContext === false) {
+      return '当前为 HTTP 非加密页面，手机浏览器禁止调用麦克风；请使用 HTTPS 网址（或本机 localhost）打开';
+    }
+    if (name === 'UnsupportedError') {
+      if (IS_IN_APP) {
+        return '微信/QQ 等内置浏览器限制麦克风调用，请点右上角「⋯」在 Safari / Chrome 等系统浏览器中打开';
+      }
+      return '当前浏览器不支持网页麦克风接口，请换用 Safari、Chrome 或 Edge 打开';
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+      const perm = await queryMicPermission();
+      if (IS_IN_APP) {
+        return '内置浏览器拦截了麦克风（' + name + '）：请点右上角「⋯」选择「在浏览器中打开」（Safari / Chrome）';
+      }
+      if (perm === 'granted') {
+        return '网站麦克风已允许，但被手机系统拦截（' + name + '）：请检查手机「系统设置 → 应用权限 → 当前浏览器 → 麦克风」，或关闭通话/录屏/语音助手后点「重试」';
+      }
+      if (IS_MOBILE) {
+        return '麦克风权限被拒绝（' + name + '）：请同时确认 ① 地址栏左侧网站设置已允许麦克风 ② 手机系统设置已对本浏览器开启麦克风权限，然后点「重试」';
+      }
+      return '未获取麦克风权限（' + name + '）：请点击浏览器地址栏左侧图标允许本站麦克风，然后点「重试」';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return '未检测到可用麦克风（' + name + '）：若连接了蓝牙耳机请尝试重连或断开，确认系统麦克风未被禁用后点「重试」';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+      return '麦克风被其他应用/通话/录屏占用或音频切换失败（' + name + '）：请关闭其他录音应用后点「重试」';
+    }
+    if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+      return '当前麦克风设备参数不兼容（' + name + '）：请切换默认麦克风或断开外接设备后点「重试」';
+    }
+    return '无法启动麦克风（' + name + '）：请检查浏览器与手机系统的麦克风权限后点「重试」';
+  }
+
+  function showMicError(msg, canRetry = true) {
+    const bar = $('#pitchBar'), errEl = $('#pitchErr'), retryBtn = $('#pitchRetry');
+    if (bar) bar.hidden = false;
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.dataset.kind = 'error';
+      errEl.textContent = msg;
+    }
+    if (retryBtn) retryBtn.hidden = !canRetry;
+  }
+
   async function start(selectedDeviceId) {
     if (P.active) stop(true);
-    const bar = $('#pitchBar'), btn = $('#micBtn'), errEl = $('#pitchErr');
+    const bar = $('#pitchBar'), btn = $('#micBtn'), errEl = $('#pitchErr'), retryBtn = $('#pitchRetry');
     if (errEl) { errEl.hidden = true; errEl.textContent = ''; errEl.dataset.kind = ''; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if (bar) bar.hidden = false;
-      if (errEl) {
-        errEl.hidden = false;
-        errEl.textContent = '当前浏览器环境不支持麦克风（需在 Chrome/Edge 打开 http://127.0.0.1:8000/ 或 HTTPS 页面）';
-      }
+    if (retryBtn) retryBtn.hidden = true;
+
+    if (window.isSecureContext === false) {
+      showMicError(await diagnoseMicError({ name: 'SecurityError' }, 'mic'), false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia && !getLegacyUserMedia()) {
+      showMicError(await diagnoseMicError({ name: 'UnsupportedError' }, 'mic'), false);
       return;
     }
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    ctx.resume().catch(() => {});
+    // 同步在用户点击手势内预热共享 AudioContext（避免 iOS/移动端异步后丢失手势激活或创建双上下文冲突）
+    const sharedCtx = window.SMF?.ensure?.() || null;
 
-    const audioConstraint = {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: true,
-    };
     const devId = typeof selectedDeviceId === 'string' ? selectedDeviceId : P.deviceId;
-    if (devId) audioConstraint.deviceId = { exact: devId };
+    const primaryAudio = IS_MOBILE
+      ? (devId ? { deviceId: { ideal: devId } } : true)
+      : {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: true,
+          ...(devId ? { deviceId: { ideal: devId } } : {}),
+        };
+
+    let stream = null;
+    try {
+      try {
+        stream = await callGetUserMedia({ audio: primaryAudio });
+      } catch (e) {
+        const deny = e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError' || e?.name === 'SecurityError';
+        if (deny || primaryAudio === true) throw e;
+        stream = await callGetUserMedia({ audio: true });
+      }
+    } catch (err) {
+      if (btn) btn.setAttribute('aria-pressed', 'false');
+      if ($('#mMicBtn')) $('#mMicBtn').setAttribute('aria-pressed', 'false');
+      showMicError(await diagnoseMicError(err, 'mic'), true);
+      return;
+    }
+
+    // 移动端先以最兼容参数拿到音轨，再温和尝试关闭降噪（失败不影响正常收音）
+    const track = stream.getAudioTracks?.()[0];
+    if (IS_MOBILE && track && typeof track.applyConstraints === 'function') {
+      track.applyConstraints({ noiseSuppression: false, autoGainControl: true }).catch(() => {});
+    }
+
+    let ctx = null;
+    let ownsCtx = false;
+    let source = null;
+    let analyser = null;
+    let silentGain = null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
 
     try {
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
-      } catch (e) {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (sharedCtx && sharedCtx.state !== 'closed') {
+        try {
+          source = sharedCtx.createMediaStreamSource(stream);
+          ctx = sharedCtx;
+          ownsCtx = false;
+        } catch {
+          source = null;
+        }
+      }
+      if (!source) {
+        if (!AudioCtx) throw Object.assign(new Error('AudioContext unavailable'), { name: 'NotSupportedError' });
+        ctx = new AudioCtx();
+        ownsCtx = true;
+        source = ctx.createMediaStreamSource(stream);
       }
       await ctx.resume().catch(() => {});
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
+
+      analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0;
+      // 经由 0 增益静音节点连到 destination，确保 iOS Safari / 移动端 WebKit 持续拉取音频帧且无扬声器啸叫
+      silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
       source.connect(analyser);
-
-      P.stream = stream;
-      P.ctx = ctx;
-      P.source = source;
-      P.analyser = analyser;
-      P.buf = new Float32Array(analyser.fftSize);
-      P.active = true;
-      P.recent.length = 0;
-      P.startedAt = performance.now();
-      P.everHeardSignal = false;
-      P.silentFrames = 0;
-      resetStats();
-
-      if (bar) bar.hidden = false;
-      if (btn) btn.setAttribute('aria-pressed', 'true');
-      updateLevel(0);
-      updateGauge(null, '请唱出音高…', '准备就绪', 'idle');
-      void refreshDevices(stream);
-      P.raf = requestAnimationFrame(tick);
+      analyser.connect(silentGain);
+      silentGain.connect(ctx.destination);
     } catch (err) {
-      try { ctx.close(); } catch {}
-      if (bar) bar.hidden = false;
-      if (errEl) {
-        errEl.hidden = false;
-        errEl.textContent = '未获取麦克风权限或无可用麦克风（' + (err?.name || 'PermissionDenied') + '），请在浏览器地址栏允许麦克风';
-      }
+      try { stream.getTracks().forEach(t => t.stop()); } catch {}
+      if (source) { try { source.disconnect(); } catch {} }
+      if (analyser) { try { analyser.disconnect(); } catch {} }
+      if (silentGain) { try { silentGain.disconnect(); } catch {} }
+      if (ownsCtx && ctx) { try { ctx.close(); } catch {} }
       if (btn) btn.setAttribute('aria-pressed', 'false');
+      showMicError(await diagnoseMicError(err, 'audio'), true);
+      return;
     }
+
+    if (track) {
+      track.onended = () => {
+        if (!P.active) return;
+        stop(true);
+        showMicError('麦克风连接已中断（可能因来电、切后台或蓝牙切换），请点「重试」继续', true);
+      };
+    }
+
+    P.stream = stream;
+    P.ctx = ctx;
+    P.ownsCtx = ownsCtx;
+    P.source = source;
+    P.analyser = analyser;
+    P.silentGain = silentGain;
+    P.buf = new Float32Array(analyser.fftSize);
+    P.byteBuf = null;
+    P.active = true;
+    P.recent.length = 0;
+    P.startedAt = performance.now();
+    P.everHeardSignal = false;
+    P.silentFrames = 0;
+    resetStats();
+
+    if (bar) bar.hidden = false;
+    if (btn) btn.setAttribute('aria-pressed', 'true');
+    if ($('#mMicBtn')) $('#mMicBtn').setAttribute('aria-pressed', 'true');
+    updateLevel(0);
+    updateGauge(null, '请唱出音高…', '准备就绪', 'idle');
+    void refreshDevices(stream);
+    P.raf = requestAnimationFrame(tick);
   }
 
   function stop(keepBarOpen = false) {
     P.active = false;
     cancelAnimationFrame(P.raf);
     if (P.source) { try { P.source.disconnect(); } catch {} P.source = null; }
-    if (P.stream) { try { P.stream.getTracks().forEach(t => t.stop()); } catch {} P.stream = null; }
-    if (P.ctx) { try { P.ctx.close(); } catch {} P.ctx = null; }
-    P.analyser = null;
+    if (P.analyser) { try { P.analyser.disconnect(); } catch {} P.analyser = null; }
+    if (P.silentGain) { try { P.silentGain.disconnect(); } catch {} P.silentGain = null; }
+    if (P.stream) {
+      try {
+        P.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+      } catch {}
+      P.stream = null;
+    }
+    if (P.ctx) {
+      if (P.ownsCtx) { try { P.ctx.close(); } catch {} }
+      P.ctx = null;
+      P.ownsCtx = false;
+    }
     updateLevel(0);
     const bar = $('#pitchBar'), btn = $('#micBtn');
     if (bar && !keepBarOpen) bar.hidden = true;
     if (btn) btn.setAttribute('aria-pressed', 'false');
+    if ($('#mMicBtn')) $('#mMicBtn').setAttribute('aria-pressed', 'false');
   }
 
   function init() {
@@ -809,6 +981,8 @@
     if (btn) btn.addEventListener('click', () => { if (P.active) stop(false); else start(); });
     const closeBtn = $('#pitchClose');
     if (closeBtn) closeBtn.addEventListener('click', () => stop(false));
+    const retryBtn = $('#pitchRetry');
+    if (retryBtn) retryBtn.addEventListener('click', () => start());
     const devSel = $('#pitchDev');
     if (devSel) {
       devSel.addEventListener('change', () => {

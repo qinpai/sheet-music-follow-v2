@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>五线谱跟弹 · 考曲复习</title>
 <style>
   @font-face{
@@ -13,22 +13,29 @@
   :root{
     --page:#faf6ec; --ink:#2b2b2b; --dim:#8a8175; --line:#d8cdb6;
     --stamp:#b4472f; --ok:#43664c; --paper:#fffdf7; --edge:#e6ddc9;
+    --sat:env(safe-area-inset-top, 0px);
+    --sab:env(safe-area-inset-bottom, 0px);
+    --sal:env(safe-area-inset-left, 0px);
+    --sar:env(safe-area-inset-right, 0px);
+    --vvh:100dvh;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%}
+  html,body{margin:0;height:100%;height:var(--vvh);max-width:100vw}
   body{
     background:var(--page); color:var(--ink);
     font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
     display:flex; flex-direction:column; overflow:hidden;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    overscroll-behavior:none;
   }
-  header{padding:10px 14px 4px; flex:none}
+  button,select,input{touch-action:manipulation}
+  header{padding:calc(10px + var(--sat)) calc(14px + var(--sar)) 4px calc(14px + var(--sal)); flex:none}
   .trow{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
-  .tmeta{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+  .tmeta{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; min-width:0}
   .ttools{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-left:auto}
   #title{font-size:20px; font-weight:600; letter-spacing:.02em; line-height:1.2}
   #sub{font-size:12px; color:var(--dim)}
-  #mastered,.bar-number{font:12px system-ui; color:#496553; fill:var(--dim)}
+  #mastered,.bar-number{font:12px system-ui; color:#496553; fill:var(--dim); white-space:nowrap}
   .solctl{display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--dim)}
   #keyWrap[hidden]{display:none}
   .solctl select,#maskMode{
@@ -89,10 +96,12 @@
   #pitchState[data-state="low"],#pitchState[data-state="high"]{background:rgba(180,71,47,.15); color:var(--stamp)}
   #pitchOct[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:#fff}
   #pitchDev{
-    font:11px/1.2 inherit; max-width:160px; background:var(--page); color:var(--ink);
-    border:1px solid var(--edge); border-radius:999px; padding:4px 8px; min-height:26px; cursor:pointer;
+    font:11px/1.2 inherit; max-width:150px; height:26px; background:var(--page); color:var(--ink);
+    border:1px solid var(--edge); border-radius:999px; padding:0 8px; cursor:pointer;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:0 0 auto;
   }
   #pitchDev[hidden]{display:none}
+  #pitchClose{margin-left:0; order:9}
   .pitch-lvl{display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--dim)}
   .pitch-lvl-bar{width:46px; height:6px; border-radius:999px; background:#e8dfcc; overflow:hidden}
   #pitchLevelFill{height:100%; width:0; background:var(--ok); border-radius:999px; transition:width .05s linear}
@@ -116,8 +125,10 @@
   #pitchNeedle[data-state="low"],#pitchNeedle[data-state="high"]{background:var(--stamp)}
   .pitch-foot{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
   .pitch-foot:empty{display:none}
-  #pitchErr{color:var(--stamp); font-weight:600}
+  #pitchErr{color:var(--stamp); font-weight:600; line-height:1.45; flex:1 1 200px}
   #pitchErr[hidden]{display:none}
+  #pitchRetry{background:var(--stamp) !important; border-color:var(--stamp) !important; color:#fff8ef !important; flex:none}
+  #pitchRetry[hidden]{display:none}
   #pitchReport{color:var(--ink); font-weight:500}
   #pitchFlagWeak{background:rgba(180,71,47,.1); border-color:rgba(180,71,47,.4) !important; color:var(--stamp) !important}
   #pitchFlagWeak[hidden]{display:none}
@@ -125,7 +136,7 @@
   /* 全局小节进度条 */
   #progbar{
     flex:none; display:flex; align-items:center; gap:10px;
-    padding:3px 14px 4px; font-size:11px; color:var(--dim);
+    padding:3px calc(14px + var(--sar)) 4px calc(14px + var(--sal)); font-size:11px; color:var(--dim);
   }
   #progMeta{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--dim); white-space:nowrap; min-width:74px}
   #progTrack{
@@ -181,7 +192,7 @@
     position:absolute; inset:0; overflow:hidden; will-change:scroll-position;
     pointer-events:auto; display:flex; align-items:center;
   }
-  .sheet #wrap{overflow:auto; display:block; scrollbar-gutter:stable}
+  .sheet #wrap{overflow:auto; display:block; scrollbar-gutter:stable; -webkit-overflow-scrolling:touch; overscroll-behavior:contain}
   #stage:not(.sheet) #wrap{mask-image:linear-gradient(to right,transparent,var(--ink) 3%,var(--ink) 97%,transparent)}
   #score{display:block; margin:0; flex:0 0 auto}
   .sheet #score{margin-inline:auto}
@@ -202,8 +213,9 @@
   }
 
   /* 底部控制区 */
-  footer{padding:4px 14px 10px; flex:none; display:flex; flex-direction:column; gap:7px}
+  footer{padding:4px calc(14px + var(--sar)) calc(10px + var(--sab)) calc(14px + var(--sal)); flex:none; display:flex; flex-direction:column; gap:7px}
   .row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .f-strip{display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 auto; min-width:0}
   #play{
     width:46px; height:46px; border-radius:50%; border:0; background:var(--ink); color:#fff;
     font-size:16px; cursor:pointer; flex:none;
@@ -268,13 +280,15 @@
   #moreBtn.on,#syncbtn.on{background:var(--ink); color:#fff; border-color:var(--ink)}
   .more-wrap{position:relative; margin-left:auto; display:inline-flex}
   #moreMenu{
-    position:absolute; right:0; bottom:calc(100% + 8px); z-index:48; width:276px;
+    position:absolute; right:0; bottom:calc(100% + 8px); z-index:60; width:284px;
     background:var(--paper); border:1px solid var(--edge); border-radius:14px;
     box-shadow:0 12px 32px rgba(43,43,43,.20); padding:12px; display:flex; flex-direction:column; gap:10px;
   }
   #moreMenu[hidden]{display:none}
+  .m-hd,.m-mobile-sec{display:none}
   .m-item{display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink)}
-  .m-item b{font-weight:600}
+  .m-item b{font-weight:600; flex:none}
+  .m-slot{display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end}
   .m-zoom{display:flex; align-items:center; gap:6px; flex:1; justify-content:flex-end}
   .m-zoom input[type=range]{width:104px}
   #zoomReset{
@@ -291,20 +305,20 @@
   }
   .kbc{position:sticky; left:0}
 
-  /* 音画校准底部面板 & 考前速刷 / 音准可视化报告弹窗 */
-  #syncmask,#quizMask,#prMask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.36); display:none}
-  #syncmask.open,#quizMask.open,#prMask.open{display:block}
+  /* 音画校准底部面板 & 考前速刷 / 音准可视化报告 / 移动端设置抽屉 */
+  #moreMask,#syncmask,#quizMask,#prMask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.36); display:none}
+  #moreMask.open,#syncmask.open,#quizMask.open,#prMask.open{display:block}
   #syncpad{
     position:fixed; left:0; right:0; bottom:0; z-index:60; display:none;
     background:var(--paper); border-top:1px solid var(--edge);
     box-shadow:0 -10px 30px rgba(43,43,43,.20);
-    padding:14px 16px calc(16px + env(safe-area-inset-bottom));
+    padding:14px calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));
   }
   #syncpad.open{display:block}
-  #syncpad .hd,#quizDialog .hd,#prDialog .hd{display:flex; align-items:center; gap:8px; margin:0 0 6px}
-  #syncpad .hd b,#quizDialog .hd b,#prDialog .hd b{font-size:16px; font-weight:600; font-family:inherit; line-height:1.2}
+  #syncpad .hd,#quizDialog .hd,#prDialog .hd,.m-hd{display:flex; align-items:center; gap:8px; margin:0 0 6px}
+  #syncpad .hd b,#quizDialog .hd b,#prDialog .hd b,.m-hd b{font-size:16px; font-weight:600; font-family:inherit; line-height:1.2}
   #syncpad .hd em{font-size:15px; font-weight:600; font-family:ui-monospace,monospace; color:var(--stamp); font-style:normal; margin-left:2px}
-  #syncpad .x,#quizDialog .x,#prDialog .x{margin-left:auto; width:36px; height:36px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
+  #syncpad .x,#quizDialog .x,#prDialog .x,.m-hd .x{margin-left:auto; width:36px; height:36px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
   #syncpad .sub{font-size:12px; color:var(--dim); margin:2px 0 10px}
   #syncpad input[type=range]{width:100%; height:34px}
   #syncpad .acts{display:flex; gap:10px; margin-top:10px}
@@ -319,9 +333,10 @@
 
   #quizDialog{
     position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:62; display:none;
-    width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 28px); overflow:auto;
+    width:min(440px, calc(100vw - 24px)); max-height:calc(100dvh - 28px); overflow:auto;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
     background:var(--paper); border:1px solid var(--edge); border-radius:16px;
-    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px 16px;
+    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px calc(16px + var(--sab));
   }
   #quizDialog.open{display:block}
   .qbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px}
@@ -373,9 +388,10 @@
   /* 音准可视化报告弹窗 */
   #prDialog{
     position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:62; display:none;
-    width:min(580px, calc(100vw - 24px)); max-height:calc(100vh - 28px); overflow:auto;
+    width:min(580px, calc(100vw - 24px)); max-height:calc(100dvh - 28px); overflow:auto;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
     background:var(--paper); border:1px solid var(--edge); border-radius:16px;
-    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px 16px;
+    box-shadow:0 18px 46px rgba(43,43,43,.24); padding:14px 16px calc(16px + var(--sab));
   }
   #prDialog.open{display:block}
   #prEmpty{padding:24px 8px; text-align:center; font-size:13px; color:var(--dim); line-height:1.7}
@@ -489,41 +505,247 @@
   #score .head.hollow,#score .head.whole{pointer-events:all}
   [data-mask="exam"] :is(.lyr,.od),#score[data-mask="reveal"] .future:not(.peek){opacity:0}
 
-  @media (max-width:639px){
-    header{padding:6px 10px 2px}
-    footer{padding:4px 10px 8px; gap:6px}
-    .trow,.row{gap:5px}
-    .ttools{margin-left:0; width:100%}
-    .solctl select,#maskMode{padding:3px 6px; font-size:11px; min-height:26px}
-    #views button{padding:4px 8px; font-size:11px; min-height:26px}
-    #examBtn,#quizBtn{padding:4px 9px; font-size:11px; min-height:26px}
-    #title{font-size:18px}
-    #examBar,#loopBar,#waitBar,#pitchBar{margin:0 10px 4px; padding:6px 10px}
-    #progbar{padding:2px 10px 4px; gap:8px}
-    .prog-hint{display:none}
-    #stage:not(.sheet){margin:auto 10px}
-    #play{width:40px; height:40px; font-size:14px}
-    #restart{width:30px; height:30px; font-size:13px}
-    #bpm{display:none}
-    #mixctl input[type=range]{width:66px}
-    #speed,#tlabel{font-size:11px}
-    .more-wrap{margin-left:0}
-    #moreMenu{right:auto; left:0; width:min(276px, calc(100vw - 20px))}
-    #quizChoices{gap:4px}
-    #quizChoices button b{font-size:12px}
+  /* ==================== 独立移动端 UI（由 JS 自动检测屏幕尺寸启用 body.ui-mobile） ==================== */
+  #mTopBar,#mDock,#mPieceSheet,#mSpeedSheet,#mSheetMask{display:none}
+
+  body.ui-mobile header,body.ui-mobile footer{display:none !important}
+  body.ui-mobile #keys.folded{display:none !important}
+  body.ui-mobile #stage.sheet{margin:0; border-top:0; border-bottom:0}
+  body.ui-mobile #stage:not(.sheet){margin:auto calc(8px + var(--sar)) auto calc(8px + var(--sal))}
+  body.ui-mobile .sheet #wrap{scrollbar-gutter:auto}
+
+  /* 移动端顶部极简单行栏 */
+  body.ui-mobile #mTopBar{
+    flex:none; display:flex; align-items:center; gap:6px;
+    min-height:calc(42px + var(--sat));
+    padding:calc(4px + var(--sat)) calc(10px + var(--sar)) 4px calc(10px + var(--sal));
+    background:var(--page); border-bottom:1px solid var(--edge);
+    width:100%; max-width:100vw; overflow:hidden;
   }
+  body.ui-mobile #mPieceBtn{
+    flex:1 1 auto; min-width:0; display:inline-flex; align-items:center; gap:4px;
+    padding:5px 10px; min-height:32px; border-radius:999px;
+    border:1px solid var(--edge); background:var(--paper); color:var(--ink);
+    font:600 14px/1.2 inherit; text-align:left; cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body.ui-mobile #mPieceText{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1 1 auto}
+  body.ui-mobile .m-chev{flex:none; font-size:11px; color:var(--dim)}
+  body.ui-mobile .m-top-acts{flex:none; display:inline-flex; align-items:center; gap:5px}
+  body.ui-mobile #mRestart,body.ui-mobile #mPianoBtn{
+    flex:none; min-height:30px; border-radius:999px; border:1px solid var(--edge);
+    background:var(--paper); color:var(--ink); font:600 12px/1 inherit;
+    display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body.ui-mobile #mRestart{width:30px; padding:0; font-size:14px}
+  body.ui-mobile #mPianoBtn{padding:0 9px}
+  body.ui-mobile #mPianoBtn[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:#fff}
+  body.ui-mobile #mMaskSlot{display:inline-flex; flex:none}
+  body.ui-mobile #maskMode{
+    padding:4px 7px; min-height:30px; max-width:86px; font-size:12px;
+    border-radius:999px; border:1px solid var(--edge); background:var(--paper); color:var(--ink);
+  }
+
+  /* 移动端状态条（抽考 / 循环 / 跟弹 / 测音准）：严格 100% 屏宽，按钮网格排布零溢出 */
+  body.ui-mobile #examBar,body.ui-mobile #loopBar,body.ui-mobile #waitBar,body.ui-mobile #pitchBar{
+    margin:4px calc(8px + var(--sar)) 2px calc(8px + var(--sal));
+    padding:6px 8px; gap:5px; font-size:11.5px; border-radius:10px;
+    max-width:calc(100vw - 16px - var(--sal) - var(--sar));
+  }
+  body.ui-mobile #examBar .eacts,body.ui-mobile #waitBar .eacts{
+    width:100%; margin-left:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px;
+  }
+  body.ui-mobile #loopBar .eacts{margin-left:auto}
+  body.ui-mobile #examBar button,body.ui-mobile #loopBar button,body.ui-mobile #waitBar button,body.ui-mobile #pitchBar button{
+    min-width:0; padding:5px 4px; min-height:28px; font-size:11px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  body.ui-mobile #pitchBar{gap:5px}
+  body.ui-mobile .pitch-top{
+    width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:5px;
+  }
+  body.ui-mobile #pitchSung{
+    flex:1 1 0; min-width:0; font-size:12px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  body.ui-mobile #pitchTarget{display:none}
+  body.ui-mobile .pitch-lvl{font-size:0; gap:0}
+  body.ui-mobile .pitch-lvl-bar{width:28px; height:5px}
+  body.ui-mobile #pitchClose{margin-left:0; order:0; flex:none; padding:4px 8px !important; min-height:24px !important}
+  body.ui-mobile #pitchBar .eacts{
+    width:100%; margin-left:0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px;
+  }
+  body.ui-mobile #pitchDev{
+    grid-column:1 / -1; width:100%; max-width:none; height:28px; font-size:11.5px;
+  }
+  body.ui-mobile .pitch-gauge-wrap{gap:5px; font-size:10px}
+  body.ui-mobile .pitch-gauge{height:7px}
+  body.ui-mobile #pitchNeedle{width:10px; height:10px}
+  body.ui-mobile .pitch-foot{font-size:11.5px; gap:6px}
+  body.ui-mobile #pitchErr{flex:1 1 180px; word-break:break-word}
+  body.ui-mobile #pitchRetry{padding:5px 12px !important}
+
+  /* 移动端底部集成进度条 + 5 槽固定网格底座（绝不超出任何手机宽度） */
+  body.ui-mobile #mDock{
+    flex:none; display:flex; flex-direction:column; width:100%; max-width:100vw;
+    background:var(--paper); border-top:1px solid var(--edge);
+    box-shadow:0 -4px 16px -10px rgba(43,43,43,.18);
+    padding:0 calc(8px + var(--sar)) calc(6px + var(--sab)) calc(8px + var(--sal));
+  }
+  body.ui-mobile #mProgSlot{width:100%}
+  body.ui-mobile #progbar{
+    padding:3px 2px 1px; gap:6px; width:100%;
+  }
+  body.ui-mobile #progMeta{min-width:0; font-size:10.5px; flex:none}
+  body.ui-mobile #progTrack{height:16px}
+  body.ui-mobile #progRail{height:4px}
+  body.ui-mobile #progThumb{width:10px; height:10px}
+  body.ui-mobile #progFlagBtn{padding:2px 7px; min-height:20px; font-size:10px}
+  body.ui-mobile .prog-hint{display:none}
+
+  body.ui-mobile .m-dock-grid{
+    display:grid; grid-template-columns:46px repeat(4, minmax(0, 1fr));
+    align-items:center; gap:5px; padding-top:4px; width:100%;
+  }
+  body.ui-mobile #mPlay{
+    width:44px; height:44px; border-radius:50%; border:0; background:var(--ink); color:#fff;
+    font-size:16px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body.ui-mobile #mPlay:active{transform:scale(.95)}
+  body.ui-mobile #mPlay.loading{opacity:.72; box-shadow:0 0 0 3px var(--line)}
+  body.ui-mobile .m-tab{
+    position:relative; min-width:0; height:44px; padding:4px 2px; border-radius:12px;
+    border:1px solid var(--edge); background:var(--page); color:var(--ink);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    cursor:pointer; -webkit-tap-highlight-color:transparent;
+  }
+  body.ui-mobile .m-tab b{
+    font:700 12.5px/1.1 inherit; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  body.ui-mobile .m-tab span{font:500 10px/1 inherit; color:var(--dim); white-space:nowrap}
+  body.ui-mobile .m-tab[aria-pressed="true"],body.ui-mobile .m-tab.on{
+    background:var(--stamp); border-color:var(--stamp); color:#fff8ef;
+  }
+  body.ui-mobile .m-tab[aria-pressed="true"] span,body.ui-mobile .m-tab.on span{color:#fde6dc}
+  body.ui-mobile #mMoreDot{
+    position:absolute; top:5px; right:7px; width:6px; height:6px; border-radius:50%; background:var(--stamp);
+  }
+  body.ui-mobile #mMoreBtn.on #mMoreDot{background:#fff8ef}
+
+  /* 移动端统一底部弹出抽屉（选曲 / 调速 / 更多功能） */
+  body.ui-mobile #mSheetMask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.38)}
+  body.ui-mobile #mSheetMask.open{display:block}
+  body.ui-mobile #mPieceSheet,body.ui-mobile #mSpeedSheet,body.ui-mobile #moreMenu{
+    position:fixed; left:0; right:0; bottom:0; top:auto; z-index:62;
+    width:100%; max-width:100vw; max-height:78dvh; overflow-y:auto;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    background:var(--paper); border:0; border-top:1px solid var(--edge);
+    border-radius:18px 18px 0 0; box-shadow:0 -12px 34px rgba(43,43,43,.22);
+    padding:12px calc(14px + var(--sar)) calc(16px + var(--sab)) calc(14px + var(--sal));
+    display:none; flex-direction:column; gap:12px;
+  }
+  body.ui-mobile #mPieceSheet.open,body.ui-mobile #mSpeedSheet.open{display:flex}
+  body.ui-mobile #moreMenu:not([hidden]){display:flex}
+  body.ui-mobile .m-hd{display:flex; align-items:center; gap:8px; margin:0}
+  body.ui-mobile .m-hd b{font-size:15px}
+  body.ui-mobile .m-hd .x{margin-left:auto; width:34px; height:34px; border:0; background:transparent; color:var(--dim); font-size:24px; line-height:1; cursor:pointer}
+  body.ui-mobile #mMasteredSlot #mastered{
+    font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(67,102,76,.12); color:var(--ok);
+  }
+  body.ui-mobile #mPieceSubSlot{font-size:12px; color:var(--dim); line-height:1.45; margin-top:-6px}
+  body.ui-mobile #mPicksSlot #picks{
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;
+    overflow:visible; padding:2px 0;
+  }
+  body.ui-mobile #mPicksSlot .pick{width:100%; min-width:0; border-radius:12px}
+  body.ui-mobile #mPicksSlot #picks button:first-child{
+    flex:1 1 auto; min-width:0; text-align:left; padding:9px 8px 9px 10px; min-height:38px;
+    font-size:12.5px; border-radius:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  body.ui-mobile #mPicksSlot #picks .mark{flex:none; min-width:32px; min-height:38px; font-size:14px}
+
+  /* 调速底部抽屉 */
+  body.ui-mobile #mSpeedHint{font:600 12px ui-monospace,monospace; color:var(--dim)}
+  body.ui-mobile #mBpmStepSlot{display:flex; justify-content:center}
+  body.ui-mobile #mBpmStepSlot .bpm-step{width:100%; max-width:260px}
+  body.ui-mobile #mBpmStepSlot .bpm-step button{width:56px; height:40px; font-size:18px}
+  body.ui-mobile #mBpmStepSlot #bpmn{flex:1; width:auto; min-height:40px; font-size:16px}
+  body.ui-mobile #mBpmRangeSlot input[type=range]{display:block; width:100%; height:32px}
+  body.ui-mobile #mSpeedPresetSlot #presets{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); width:100%; border-radius:12px}
+  body.ui-mobile #mSpeedPresetSlot #presets button{min-height:38px; font-size:13px}
+
+  /* 更多功能底部抽屉 */
+  body.ui-mobile .m-mobile-sec{display:flex; flex-direction:column; gap:10px; padding-bottom:10px; border-bottom:1px solid var(--edge)}
+  body.ui-mobile .m-grid-2{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; width:100%}
+  body.ui-mobile .m-grid-2 button{width:100%; min-height:38px; border-radius:12px; font-size:13px; padding:6px 8px}
+  body.ui-mobile .m-grid-2 #faster{grid-column:1 / -1}
+  body.ui-mobile #mVoiceSlot{width:100%}
+  body.ui-mobile #mVoiceSlot #seg{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); width:100%; border-radius:12px}
+  body.ui-mobile #mVoiceSlot #seg button{min-height:36px; font-size:12.5px; padding:6px 4px}
+  body.ui-mobile #mMixRow:has(#mixctl[hidden]){display:none}
+  body.ui-mobile #mixctl{width:100%; justify-content:space-between}
+  body.ui-mobile #mixctl input[type=range]{flex:1; width:auto; max-width:170px}
+  body.ui-mobile .m-item{min-height:36px; font-size:13px}
+  body.ui-mobile .m-zoom input[type=range]{width:min(148px, 42vw)}
+  body.ui-mobile .m-keys{display:none}
+
+  /* 弹窗与小测适配 */
+  body.ui-mobile #quizSvg{width:min(260px, 100%); height:auto}
+  body.ui-mobile #quizChoices{gap:4px}
+  body.ui-mobile #quizChoices button{padding:8px 1px}
+  body.ui-mobile #quizChoices button b{font-size:12px}
+
+  /* 按自动检测到的手机屏幕档位微调（xs: ≤360px/≤640px, lg: ≥400px, landscape: 横屏） */
+  body.ui-mobile[data-phone="xs"] #mTopBar{min-height:calc(38px + var(--sat)); padding:calc(3px + var(--sat)) calc(8px + var(--sar)) 3px calc(8px + var(--sal)); gap:4px}
+  body.ui-mobile[data-phone="xs"] #mPieceBtn{padding:4px 8px; min-height:28px; font-size:12.5px}
+  body.ui-mobile[data-phone="xs"] #mRestart,body.ui-mobile[data-phone="xs"] #mPianoBtn,body.ui-mobile[data-phone="xs"] #maskMode{min-height:28px; font-size:11px}
+  body.ui-mobile[data-phone="xs"] #mRestart{width:28px}
+  body.ui-mobile[data-phone="xs"] #mPianoBtn{padding:0 7px}
+  body.ui-mobile[data-phone="xs"] #mDock{padding:0 calc(6px + var(--sar)) calc(5px + var(--sab)) calc(6px + var(--sal))}
+  body.ui-mobile[data-phone="xs"] .m-dock-grid{grid-template-columns:42px repeat(4, minmax(0, 1fr)); gap:4px}
+  body.ui-mobile[data-phone="xs"] #mPlay{width:40px; height:40px; font-size:15px}
+  body.ui-mobile[data-phone="xs"] .m-tab{height:40px; border-radius:10px}
+  body.ui-mobile[data-phone="xs"] .m-tab b{font-size:11.5px}
+  body.ui-mobile[data-phone="xs"] .m-tab span{font-size:9.5px}
+
+  body.ui-mobile[data-phone="lg"] #mTopBar{min-height:calc(46px + var(--sat))}
+  body.ui-mobile[data-phone="lg"] #mPlay{width:46px; height:46px}
+  body.ui-mobile[data-phone="lg"] .m-tab{height:46px}
+
+  body.ui-mobile[data-orient="landscape"] #mTopBar{min-height:calc(34px + var(--sat)); padding:calc(2px + var(--sat)) calc(10px + var(--sar)) 2px calc(10px + var(--sal))}
+  body.ui-mobile[data-orient="landscape"] #mPieceBtn{min-height:26px; padding:3px 9px; font-size:12.5px}
+  body.ui-mobile[data-orient="landscape"] #mRestart,body.ui-mobile[data-orient="landscape"] #mPianoBtn,body.ui-mobile[data-orient="landscape"] #maskMode{min-height:26px; font-size:11px}
+  body.ui-mobile[data-orient="landscape"] #mDock{padding:0 calc(10px + var(--sar)) calc(3px + var(--sab)) calc(10px + var(--sal))}
+  body.ui-mobile[data-orient="landscape"] #progbar{padding:1px 2px 0}
+  body.ui-mobile[data-orient="landscape"] #progTrack{height:14px}
+  body.ui-mobile[data-orient="landscape"] .m-dock-grid{grid-template-columns:40px repeat(4, minmax(0, 1fr)); padding-top:2px; gap:6px}
+  body.ui-mobile[data-orient="landscape"] #mPlay{width:36px; height:36px; font-size:13px}
+  body.ui-mobile[data-orient="landscape"] .m-tab{height:36px; flex-direction:row; gap:4px}
+  body.ui-mobile[data-orient="landscape"] .m-tab b{font-size:12px}
+  body.ui-mobile[data-orient="landscape"] .m-tab span{font-size:10.5px}
 </style>
 </head>
 <body>
+<div id="mTopBar" aria-label="移动端顶栏">
+  <button id="mPieceBtn" type="button" aria-haspopup="dialog"><span id="mPieceText">加载中…</span><span class="m-chev">▾</span></button>
+  <div class="m-top-acts">
+    <button id="mRestart" type="button" aria-label="回到开头">↺</button>
+    <span id="mMaskSlot"></span>
+    <button id="mPianoBtn" type="button" aria-pressed="false" aria-label="展开或收起小钢琴">琴键</button>
+  </div>
+</div>
+
 <header>
   <div class="trow">
-    <div class="tmeta">
+    <div class="tmeta" id="headerMeta">
       <span id="title"></span>
       <span id="mastered"></span>
       <span id="sub"></span>
     </div>
-    <div class="ttools">
-      <label class="solctl">唱名 <select id="mode"><option value="fixed">固定</option><option value="key">首调</option></select><span id="keyWrap" hidden> 1=<select id="key"></select></span></label>
+    <div class="ttools" id="headerTools">
+      <label class="solctl" id="solCtl">唱名 <select id="mode"><option value="fixed">固定</option><option value="key">首调</option></select><span id="keyWrap" hidden> 1=<select id="key"></select></span></label>
       <select id="maskMode" aria-label="唱名遮罩"><option value="all">全显</option><option value="reveal">走到再现</option><option value="exam">纯谱模考</option></select>
       <span id="views"><button type="button" data-view="sheet">乐谱</button><button type="button" data-view="scroll">滚动</button></span>
       <button id="examBtn" type="button" title="从考曲随机抽题，切入纯谱模考与原速">随机抽考</button>
@@ -571,12 +793,12 @@
     <span id="pitchState" data-state="idle">聆听中</span>
     <span class="pitch-lvl" title="实时麦克风输入音量">音量<span class="pitch-lvl-bar"><span id="pitchLevelFill"></span></span></span>
     <span id="pitchTarget"></span>
+    <button id="pitchClose" type="button">关闭</button>
     <div class="eacts">
       <select id="pitchDev" aria-label="选择麦克风设备" hidden></select>
       <button id="pitchRefBtn" type="button" title="播放当前目标基准音（自由校音时播主音 do）">听基准音</button>
       <button id="pitchOct" type="button" aria-pressed="true" title="忽略八度差异，适配男女声音域">忽略八度：开</button>
       <button id="pitchReportBtn" type="button">音准报告</button>
-      <button id="pitchClose" type="button">关闭</button>
     </div>
   </div>
   <div class="pitch-gauge-wrap">
@@ -590,6 +812,7 @@
   </div>
   <div class="pitch-foot">
     <span id="pitchErr" hidden></span>
+    <button id="pitchRetry" type="button" hidden>重试</button>
     <span id="pitchReport"></span>
     <button id="pitchFlagWeak" type="button" hidden>一键标为易错</button>
   </div>
@@ -620,13 +843,13 @@
 </section>
 
 <footer>
-  <div class="row">
+  <div class="row f-main" id="footerMain">
     <button id="play" type="button" aria-label="播放或暂停" title="播放 / 暂停（空格）">▶</button>
     <button id="restart" type="button" aria-label="重头定位" title="回到开头或循环起点（R）">↺</button>
-    <div class="ctl">BPM
-      <span class="bpm-step">
+    <div class="ctl" id="bpmCtl"><span class="bpm-lbl">BPM</span>
+      <span class="bpm-step" id="bpmStep">
         <button id="bpmDown" type="button" aria-label="减速 5 BPM" title="减 5 BPM">−</button>
-        <input id="bpmn" type="number" min="30" max="240" step="1" value="100" title="双击恢复原速">
+        <input id="bpmn" type="number" inputmode="numeric" min="30" max="240" step="1" value="100" title="双击恢复原速">
         <button id="bpmUp" type="button" aria-label="加速 5 BPM" title="加 5 BPM">+</button>
       </span>
       <input id="bpm" type="range" min="30" max="240" step="1">
@@ -639,21 +862,32 @@
     <div class="ctl" id="speed" title="双击恢复原速">—</div>
     <span id="tlabel">0:00.0</span>
   </div>
-  <div class="row">
-    <div id="seg">
-      <button type="button" data-m="piano">钢琴</button>
-      <button type="button" data-m="jennifer">人声</button>
-      <button type="button" data-m="both">钢琴+人声</button>
+  <div class="row f-bar">
+    <div class="f-strip" id="footerStrip">
+      <div id="seg">
+        <button type="button" data-m="piano">钢琴</button>
+        <button type="button" data-m="jennifer">人声</button>
+        <button type="button" data-m="both">钢琴+人声</button>
+      </div>
+      <div class="ctl" id="mixctl" hidden>混音 <input id="mix" type="range" min="0" max="100" step="2" value="58"><span id="mixv">人声 58%</span></div>
+      <button id="loop" type="button" title="框选 A-B 小节区间循环练习">循环</button>
+      <button id="faster" type="button" aria-pressed="false" hidden title="循环区间每完整练完一遍自动 +5 BPM">渐进 +5</button>
+      <button id="waitBtn" type="button" aria-pressed="false" title="走到每个音符自动暂停，弹对键或唱准音才推进">跟弹</button>
+      <button id="micBtn" type="button" aria-pressed="false" title="本地麦克风实时音准指针与可视化报告">测音准</button>
+      <button id="metro" type="button" aria-pressed="false">节拍器</button>
     </div>
-    <div class="ctl" id="mixctl" hidden>混音 <input id="mix" type="range" min="0" max="100" step="2" value="58"><span id="mixv">人声 58%</span></div>
-    <button id="loop" type="button" title="框选 A-B 小节区间循环练习">循环</button>
-    <button id="faster" type="button" aria-pressed="false" hidden title="循环区间每完整练完一遍自动 +5 BPM">渐进 +5</button>
-    <button id="waitBtn" type="button" aria-pressed="false" title="走到每个音符自动暂停，弹对键或唱准音才推进">跟弹</button>
-    <button id="micBtn" type="button" aria-pressed="false" title="本地麦克风实时音准指针与可视化报告">测音准</button>
-    <button id="metro" type="button" aria-pressed="false">节拍器</button>
-    <span class="more-wrap">
+    <span class="more-wrap" id="moreWrap">
       <button id="moreBtn" type="button" aria-expanded="false">⚙ 设置</button>
       <div id="moreMenu" hidden>
+        <div class="m-hd"><b>练习功能与设置</b><button class="x" id="moreClose" type="button" aria-label="关闭">×</button></div>
+        <div class="m-mobile-sec">
+          <div class="m-grid-2" id="mModeSlot"></div>
+          <div id="mVoiceSlot"></div>
+          <div class="m-item" id="mMixRow"><b>人声 / 钢琴混音</b><span class="m-slot" id="mMixSlot"></span></div>
+          <div class="m-item"><b>唱名与调号</b><span class="m-slot" id="mSolSlot"></span></div>
+          <div class="m-item"><b>谱面视图</b><span class="m-slot" id="mViewSlot"></span></div>
+          <div class="m-item"><b>节拍器</b><span class="m-slot" id="mMetroSlot"></span></div>
+        </div>
         <div class="m-item">
           <b>谱面缩放</b>
           <span class="m-zoom"><input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"><button id="zoomReset" type="button">100%</button></span>
@@ -679,6 +913,32 @@
   </div>
 </footer>
 
+<div id="mDock" aria-label="移动端控制栏">
+  <div id="mProgSlot"></div>
+  <div class="m-dock-grid">
+    <button id="mPlay" type="button" aria-label="播放或暂停">▶</button>
+    <button id="mVoiceBtn" class="m-tab" type="button"><b id="mVoiceVal">钢琴</b><span>音色</span></button>
+    <button id="mSpeedBtn" class="m-tab" type="button"><b id="mSpeedVal">100</b><span id="mSpeedSub">BPM</span></button>
+    <button id="mMicBtn" class="m-tab" type="button" aria-pressed="false"><b>测音</b><span>音准</span></button>
+    <button id="mMoreBtn" class="m-tab" type="button" aria-expanded="false"><b>⋯</b><span>功能</span><i id="mMoreDot" hidden></i></button>
+  </div>
+</div>
+
+<div id="mSheetMask"></div>
+<div id="mPieceSheet" role="dialog" aria-label="选择考曲">
+  <div class="m-hd"><b>选择考曲</b><span id="mMasteredSlot"></span><button class="x" id="mPieceClose" type="button" aria-label="关闭">×</button></div>
+  <div id="mPieceSubSlot"></div>
+  <div id="mPicksSlot"></div>
+</div>
+
+<div id="mSpeedSheet" role="dialog" aria-label="速度调节">
+  <div class="m-hd"><b>速度调节</b><span id="mSpeedHint"></span><button class="x" id="mSpeedClose" type="button" aria-label="关闭">×</button></div>
+  <div id="mBpmStepSlot"></div>
+  <div id="mBpmRangeSlot"></div>
+  <div id="mSpeedPresetSlot"></div>
+</div>
+
+<div id="moreMask"></div>
 <div id="syncmask"></div>
 <div id="syncpad" role="dialog" aria-label="音画校准">
   <div class="hd"><b>音画校准</b><em id="syncv">0 ms</em><button class="x" id="syncclose" type="button" aria-label="关闭">×</button></div>
@@ -769,13 +1029,13 @@
 
 <script>
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=20261211v16').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=20261212v18').catch(() => {});
   }
 </script>
-<script src="audio.js?v=20261211v16"></script>
-<script src="player.js?v=20261211v16"></script>
-<script src="keyboard.js?v=20261211v16"></script>
-<script src="pitch.js?v=20261211v16"></script>
-<script src="quiz.js?v=20261211v16"></script>
+<script src="audio.js?v=20261212v18"></script>
+<script src="player.js?v=20261212v18"></script>
+<script src="keyboard.js?v=20261212v18"></script>
+<script src="pitch.js?v=20261212v18"></script>
+<script src="quiz.js?v=20261212v18"></script>
 </body>
 </html>

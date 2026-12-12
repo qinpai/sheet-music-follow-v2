@@ -38,7 +38,9 @@
 
   /* ---------------- 样式（注入 <head>） ---------------- */
   var CSS = [
-    '#keys{position:relative;flex:none;padding:5px 12px 9px;background:var(--page);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}',
+    '#keys{position:relative;flex:none;padding:5px calc(12px + var(--sar, 0px)) 9px calc(12px + var(--sal, 0px));background:var(--page);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
+    '#keys.folded{padding-top:3px;padding-bottom:4px}',
+    '#keys.folded .kbc{margin:0;min-height:24px}',
     '#keys::-webkit-scrollbar{display:none}',
     '#keys .kbc{display:flex;align-items:center;gap:6px;line-height:1;margin:0 0 5px;min-height:26px}',
     '#keys .kbt{font:11px/1 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--dim);letter-spacing:.02em;white-space:nowrap}',
@@ -80,17 +82,21 @@
     '.kb .bk.on .nm,.kb .bk.play .nm{color:#fff3ec}',
     '#kout{margin:4px 0 0;flex:none;padding:6px 12px 8px;border-top:1px solid var(--edge);background:var(--paper);',
     '  font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#8a8175;white-space:pre-wrap;word-break:break-all}',
-    '@media (max-width:520px){',
-    '  #keys{padding:4px 10px 7px}',
-    '  #keys .kbt{font-size:10px}',
+    '@media (max-width:767px){',
+    '  #keys{padding:4px calc(10px + var(--sar, 0px)) 6px calc(10px + var(--sal, 0px))}',
+    '  #keys.folded{padding:2px calc(10px + var(--sar, 0px)) 3px calc(10px + var(--sal, 0px))}',
+    '  #keys .kbt{font-size:11px}',
     '  #keys .kbr{display:none}',
-    '  .kb{height:114px}',
+    '  .kb{height:clamp(86px, 16dvh, 114px)}',
     '  .kb .wk{padding-bottom:6px}',
     '  .kb .wk .sol{font-size:10px}',
     '  .kb .wk .nm{font-size:8px;margin-top:2px}',
     '  .kb .bk{padding-bottom:5px}',
     '  .kb .bk .sol{font-size:8px}',
     '  .kb .bk .nm{font-size:7px;letter-spacing:-.25px}',
+    '}',
+    '@media (max-height:500px) and (max-width:960px){',
+    '  .kb{height:76px}',
     '}'
   ].join('\n');
 
@@ -377,20 +383,50 @@
   collapse.type = 'button';
   cap.appendChild(collapse);
   collapse.setAttribute('aria-controls', 'kb');
+  function syncPianoBtn() {
+    var mb = document.getElementById('mPianoBtn');
+    if (mb) mb.setAttribute('aria-pressed', String(!board.hidden));
+  }
   function fold(value) {
     board.hidden = value;
     section.classList.toggle('folded', value);
-    collapse.textContent = value ? '展开' : '收起';
+    collapse.textContent = value ? '展开小钢琴' : '收起';
     collapse.setAttribute('aria-expanded', String(!value));
+    syncPianoBtn();
     if (!value) layout(false);
     else section.classList.remove('scrollable');
+    requestAnimationFrame(function () { if (window.SMF && window.SMF.relayout) window.SMF.relayout(); });
   }
-  let folded = false;
-  try { folded = localStorage.getItem('smf2.fold') === '1'; } catch {}
+  var userFoldPref = null;
+  try {
+    var savedFold = localStorage.getItem('smf2.fold');
+    if (savedFold === '0' || savedFold === '1') userFoldPref = savedFold === '1';
+  } catch {}
+  var folded = userFoldPref !== null ? userFoldPref : (window.innerWidth < 768);
+  var tempOpened = false;
   fold(folded);
-  collapse.onclick = () => {
+  function toggleFold() {
+    tempOpened = false;
     fold(!board.hidden);
+    userFoldPref = board.hidden;
     try { localStorage.setItem('smf2.fold', board.hidden ? '1' : '0'); } catch {}
+  }
+  collapse.onclick = toggleFold;
+  window.SMF_KB = {
+    toggle: toggleFold,
+    syncMobile(isMobile) {
+      if (isMobile && userFoldPref === null) fold(true);
+      else syncPianoBtn();
+    },
+    setTempOpen(open) {
+      if (open && board.hidden) {
+        tempOpened = true;
+        fold(false);
+      } else if (!open && tempOpened) {
+        tempOpened = false;
+        fold(true);
+      }
+    }
   };
   const pressed = new Map(); // code -> { el, handle }
   window.addEventListener('keydown', e => {

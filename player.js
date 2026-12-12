@@ -100,6 +100,7 @@
         url.searchParams.set('p',piece.no);
         history.replaceState(null,'',url);
         load(piece.no);
+        window._closeMobileSheets?.();
       };
       pick.append(title,mark); $('#picks').appendChild(pick);
     }
@@ -197,6 +198,7 @@
     remember('flags', JSON.stringify(S.flags));
     paintFlags();
     buildProgress();
+    syncMobileDock();
   }
   function paintFlags() {
     const set = new Set(getFlags());
@@ -330,11 +332,15 @@
     const svg = $('#score');
     const sheet = isSheet();
     $('#stage').classList.toggle('sheet', sheet);
-    const perRow = sheet ? (window.innerWidth < 640 ? 2 : 4) : Math.max(1, Math.ceil(S.totalBeats / S.bpb));
+    const wrapW = Math.max(280, ($('#wrap')?.clientWidth || window.innerWidth) - 12);
+    S.lastBuildW = wrapW;
+    const perRow = sheet
+      ? (wrapW < 520 ? 2 : (wrapW < 780 ? 3 : 4))
+      : Math.max(1, Math.ceil(S.totalBeats / S.bpb));
     const res = renderScoreInto(svg, {
       sheet, notes: S.notes, totalBeats: S.totalBeats, bpb: S.bpb, doPc: S.doPc || 0,
       mask: S.mask, perRow,
-      targetWidth: Math.max(perRow === 2 ? 400 : 820, $('#wrap').clientWidth - 20),
+      targetWidth: Math.max(perRow === 2 ? 360 : (perRow === 3 ? 600 : 820), wrapW - 8),
       interactive: true, flagSet: new Set(getFlags()),
     });
     S.geo = res.geo; S.beamOf = res.beamOf; S.rows = res.rows;
@@ -344,6 +350,7 @@
     updateLoop();
     paintFlags();
     buildProgress();
+    syncMobileDock();
   }
 
   function interpolate(anchors, value, input, output) {
@@ -573,6 +580,7 @@
   }
 
   function applyScale() {
+    if (!S.width || !S.height) return;
     if (isSheet()) {
       S.sc = Math.min(1.35, $('#wrap').clientWidth/S.width) * S.scale;
       $('#score').setAttribute('width', S.width*S.sc);
@@ -580,7 +588,8 @@
       $('#stage').style.height = '';
       return;
     }
-    const base = $('#stage').clientWidth < 520 ? 0.72 : 1;
+    const cw = $('#stage').clientWidth;
+    const base = cw < 380 ? 0.68 : (cw < 560 ? 0.78 : 1);
     S.sc = base * S.scale;
     const svg = $('#score');
     svg.setAttribute('width', S.width * S.sc);
@@ -609,6 +618,7 @@
   }
 
   function render() {
+    if (!S.rows || !S.rows.length) return;
     const beat = Math.max(0, Math.min(S.totalBeats, S.counting ? S.startBeat : beatNow()));
     const row = S.rows.find(r => r.bars[r.bars.length-1].end > beat) || S.rows[S.rows.length-1];
     const bar = row.bars.find(b => b.end > beat) || row.bars[row.bars.length-1];
@@ -695,7 +705,9 @@
     if (meta) {
       const totalBars = Math.max(1, Math.ceil(S.totalBeats / S.bpb));
       const curBar = Math.min(totalBars, Math.floor(Math.max(0, beat) / S.bpb) + 1);
-      meta.textContent = '第 ' + curBar + ' / ' + totalBars + ' 小节';
+      meta.textContent = window.innerWidth < 520
+        ? (curBar + '/' + totalBars + ' 小节')
+        : ('第 ' + curBar + ' / ' + totalBars + ' 小节');
     }
   }
 
@@ -1009,10 +1021,12 @@
   }
 
   function setPlayButton(playing, loading = false) {
-    const button = $('#play');
-    button.textContent = playing ? '\u2016' : '\u25B6';
-    button.classList.toggle('loading', loading);
-    button.setAttribute('aria-busy', String(loading));
+    for (const button of [$('#play'), $('#mPlay')]) {
+      if (!button) continue;
+      button.textContent = playing ? '\u2016' : '\u25B6';
+      button.classList.toggle('loading', loading);
+      button.setAttribute('aria-busy', String(loading));
+    }
   }
 
   async function play(withCount = true) {
@@ -1208,8 +1222,28 @@
     });
   }
 
+  function syncMobileDock() {
+    if (!S.piece) return;
+    if ($('#mPieceText')) $('#mPieceText').textContent = S.piece.no + ' ' + S.piece.title;
+    if ($('#mVoiceVal')) {
+      $('#mVoiceVal').textContent = S.voice === 'piano' ? '钢琴' : (S.voice === 'jennifer' ? '人声' : '合奏');
+    }
+    if ($('#mSpeedVal')) $('#mSpeedVal').textContent = String(S.bpm);
+    const ratio = S.piece.bpm ? (S.bpm / S.piece.bpm) : 1;
+    if ($('#mSpeedSub')) {
+      $('#mSpeedSub').textContent = Math.abs(S.bpm - S.piece.bpm) <= 1 ? '原速' : (ratio.toFixed(2) + '×');
+    }
+    if ($('#mSpeedHint')) {
+      $('#mSpeedHint').textContent = '原速 ' + S.piece.bpm + ' · ' + ratio.toFixed(2) + '×';
+    }
+    if ($('#mMoreDot')) {
+      $('#mMoreDot').hidden = !(S.loopB != null || S.selectLoop || S.wait || S.exam || S.metro);
+    }
+  }
+
   function syncHud() {
-    $('#mastered').textContent = '已掌握 '+document.querySelectorAll('.mark[data-level="2"]').length+'/'+S.pieces.length;
+    const doneCnt = document.querySelectorAll('.mark[data-level="2"]').length;
+    $('#mastered').textContent = '已掌握 ' + doneCnt + '/' + S.pieces.length;
     $('#title').textContent = S.piece.title;
     const subText = S.piece.no + ' \u00b7 ' + S.piece.meter + ' \u00b7 原速 ' + S.piece.bpm +
       ' \u00b7 ' + S.piece.noteCount + ' 音 \u00b7 ' + S.piece.bars + ' 小节' +
@@ -1239,6 +1273,7 @@
         $('#examPeek').textContent = S.mask === 'exam' ? '核对唱名' : '隐藏唱名';
       }
     }
+    syncMobileDock();
   }
 
   const PITCH_NAMES = ['C','bD','D','bE','E','F','#F','G','bA','A','bB','B'];
@@ -1295,6 +1330,7 @@
       if (bar.edgeR) bar.edgeR.setAttribute('visibility', sel && bar.i === hi ? 'visible' : 'hidden');
     }
     buildProgress();
+    syncMobileDock();
   }
 
   function selectBar(bar) {
@@ -1557,6 +1593,11 @@
       if (S.playing) pause();
       S.wait = true;
       resetWait(false);
+      syncMobileDock();
+      // 移动端进入跟弹时，若未开麦则临时展开小钢琴方便触键
+      if (document.body.classList.contains('ui-mobile') && $('#micBtn')?.getAttribute('aria-pressed') !== 'true') {
+        window.SMF_KB?.setTempOpen?.(true);
+      }
     }
     function exitWait() {
       if (!S.wait) return;
@@ -1564,6 +1605,8 @@
       S.waitDone = false;
       S.curIndex = -2;
       syncWaitBar();
+      syncMobileDock();
+      window.SMF_KB?.setTempOpen?.(false);
       render();
       notifyState();
     }
@@ -1611,6 +1654,7 @@
       if ($('#bpmn')) $('#bpmn').value = nv;
       $('#speed').textContent = speedText(nv);
       syncPresets();
+      syncMobileDock();
       render();
     };
     window._setMask = mode => {
@@ -1711,6 +1755,7 @@
     if (mbtn) mbtn.addEventListener('click', () => {
       S.metro = !S.metro;
       paintMetro();
+      syncMobileDock();
       S.metroNext = null;
       try { localStorage.setItem('smf2.metro', S.metro ? '1' : '0'); } catch (e) { }
     });
@@ -1755,6 +1800,7 @@
       if ($('#bpmn')) $('#bpmn').value = nv;
       $('#speed').textContent = speedText(nv);
       syncPresets();
+      syncMobileDock();
       render();
     }
     $('#bpm').addEventListener('input', e => setBpm(+e.target.value));
@@ -1822,18 +1868,148 @@
       save(); render(); syncHud();
     });
 
-    // 更多设置浮层（缩放 / 预备拍 / 音画校准 / 快捷键速查）
-    const moreBtn = $('#moreBtn'), moreMenu = $('#moreMenu');
+    // 自动读取设备尺寸与可视视口，切换独立移动端 UI / 桌面端 UI 并动态分配控件槽位
+    const moreBtn = $('#moreBtn'), moreMenu = $('#moreMenu'), moreMask = $('#moreMask'), moreClose = $('#moreClose');
+    const mSheetMask = $('#mSheetMask'), mPieceSheet = $('#mPieceSheet'), mSpeedSheet = $('#mSpeedSheet');
+    const mPieceBtn = $('#mPieceBtn'), mSpeedBtn = $('#mSpeedBtn'), mMoreBtn = $('#mMoreBtn');
+    const coarseMQ = window.matchMedia('(pointer: coarse)');
+    let activeMobileSheet = null;
+    let lastMobileState = null;
+
+    function detectViewport() {
+      const vv = window.visualViewport;
+      const vw = Math.round(vv ? vv.width : window.innerWidth);
+      const vh = Math.round(vv ? vv.height : window.innerHeight);
+      document.documentElement.style.setProperty('--vvh', vh + 'px');
+      const isMobile = vw <= 767 || (coarseMQ.matches && vh <= 520 && vw <= 960);
+      const phoneTier = (vw <= 360 || vh <= 640) ? 'xs' : (vw >= 400 ? 'lg' : 'sm');
+      const orient = (vw > vh && vh <= 520) ? 'landscape' : 'portrait';
+      document.body.classList.toggle('ui-mobile', isMobile);
+      document.body.dataset.phone = phoneTier;
+      document.body.dataset.orient = orient;
+      return { vw, vh, isMobile };
+    }
+
+    function openMobileSheet(kind) {
+      activeMobileSheet = kind || null;
+      const isMob = document.body.classList.contains('ui-mobile');
+      if (mPieceSheet) mPieceSheet.classList.toggle('open', isMob && activeMobileSheet === 'piece');
+      if (mSpeedSheet) mSpeedSheet.classList.toggle('open', isMob && activeMobileSheet === 'speed');
+      if (moreMenu && isMob) moreMenu.hidden = activeMobileSheet !== 'more';
+      if (mSheetMask) mSheetMask.classList.toggle('open', isMob && !!activeMobileSheet);
+      if (mSpeedBtn) mSpeedBtn.classList.toggle('on', activeMobileSheet === 'speed');
+      if (mMoreBtn) {
+        mMoreBtn.classList.toggle('on', activeMobileSheet === 'more');
+        mMoreBtn.setAttribute('aria-expanded', String(activeMobileSheet === 'more'));
+      }
+      if (moreBtn) {
+        moreBtn.classList.toggle('on', activeMobileSheet === 'more');
+        moreBtn.setAttribute('aria-expanded', String(activeMobileSheet === 'more'));
+      }
+    }
+    window._closeMobileSheets = () => openMobileSheet(null);
+
     const openMore = v => {
+      if (document.body.classList.contains('ui-mobile')) {
+        openMobileSheet(v ? 'more' : null);
+        return;
+      }
       if (!moreMenu || !moreBtn) return;
       moreMenu.hidden = !v;
       moreBtn.classList.toggle('on', v);
       moreBtn.setAttribute('aria-expanded', String(v));
+      if (moreMask) moreMask.classList.toggle('open', false);
     };
+
+    function syncResponsiveSlots(isMobile) {
+      if (isMobile === lastMobileState) return;
+      lastMobileState = isMobile;
+      openMobileSheet(null);
+      if (moreMenu) moreMenu.hidden = true;
+      const maskSel = $('#maskMode'), progbar = $('#progbar'), mastered = $('#mastered'),
+            sub = $('#sub'), picks = $('#picks'), bpmStep = $('#bpmStep'), bpmRange = $('#bpm'),
+            presets = $('#presets'), seg = $('#seg'), mixctl = $('#mixctl'),
+            loop = $('#loop'), faster = $('#faster'), waitBtn = $('#waitBtn'),
+            examBtn = $('#examBtn'), quizBtn = $('#quizBtn'),
+            solCtl = $('#solCtl'), views = $('#views'), metro = $('#metro');
+      if (isMobile) {
+        if (maskSel && $('#mMaskSlot')) $('#mMaskSlot').appendChild(maskSel);
+        if (progbar && $('#mProgSlot')) $('#mProgSlot').appendChild(progbar);
+        if (mastered && $('#mMasteredSlot')) $('#mMasteredSlot').appendChild(mastered);
+        if (sub && $('#mPieceSubSlot')) $('#mPieceSubSlot').appendChild(sub);
+        if (picks && $('#mPicksSlot')) $('#mPicksSlot').appendChild(picks);
+        if (bpmStep && $('#mBpmStepSlot')) $('#mBpmStepSlot').appendChild(bpmStep);
+        if (bpmRange && $('#mBpmRangeSlot')) $('#mBpmRangeSlot').appendChild(bpmRange);
+        if (presets && $('#mSpeedPresetSlot')) $('#mSpeedPresetSlot').appendChild(presets);
+        if ($('#mModeSlot')) {
+          [loop, waitBtn, examBtn, quizBtn, faster].forEach(el => { if (el) $('#mModeSlot').appendChild(el); });
+        }
+        if (seg && $('#mVoiceSlot')) $('#mVoiceSlot').appendChild(seg);
+        if (mixctl && $('#mMixSlot')) $('#mMixSlot').appendChild(mixctl);
+        if (solCtl && $('#mSolSlot')) $('#mSolSlot').appendChild(solCtl);
+        if (views && $('#mViewSlot')) $('#mViewSlot').appendChild(views);
+        if (metro && $('#mMetroSlot')) $('#mMetroSlot').appendChild(metro);
+        if (moreMenu) document.body.appendChild(moreMenu);
+      } else {
+        const meta = $('#headerMeta'), tools = $('#headerTools'), picksBar = $('.picks-bar'),
+              nextPiece = $('#nextPiece'), stageEl = $('#stage'), bpmCtl = $('#bpmCtl'),
+              fMain = $('#footerMain'), speedEl = $('#speed'), fStrip = $('#footerStrip'),
+              micBtn = $('#micBtn'), moreWrap = $('#moreWrap');
+        if (mastered && meta) meta.appendChild(mastered);
+        if (sub && meta) meta.appendChild(sub);
+        if (tools) {
+          [solCtl, maskSel, views, examBtn, quizBtn].forEach(el => { if (el) tools.appendChild(el); });
+        }
+        if (picks && picksBar) picksBar.insertBefore(picks, nextPiece || null);
+        if (progbar && stageEl) document.body.insertBefore(progbar, stageEl);
+        if (bpmStep && bpmCtl) bpmCtl.appendChild(bpmStep);
+        if (bpmRange && bpmCtl) bpmCtl.appendChild(bpmRange);
+        if (presets && fMain) fMain.insertBefore(presets, speedEl || null);
+        if (fStrip) {
+          [seg, mixctl, loop, faster, waitBtn, micBtn, metro].forEach(el => { if (el) fStrip.appendChild(el); });
+        }
+        if (moreMenu && moreWrap) moreWrap.appendChild(moreMenu);
+        if (mSheetMask) mSheetMask.classList.remove('open');
+      }
+      if (window.SMF_KB?.syncMobile) window.SMF_KB.syncMobile(isMobile);
+    }
+
+    const initVp = detectViewport();
+    syncResponsiveSlots(initVp.isMobile);
+
+    // 移动端顶栏与底部 5 槽底座交互绑定
+    if (mPieceBtn) mPieceBtn.addEventListener('click', () => openMobileSheet(activeMobileSheet === 'piece' ? null : 'piece'));
+    if ($('#mPieceClose')) $('#mPieceClose').addEventListener('click', () => openMobileSheet(null));
+    if (mSpeedBtn) mSpeedBtn.addEventListener('click', () => openMobileSheet(activeMobileSheet === 'speed' ? null : 'speed'));
+    if ($('#mSpeedClose')) $('#mSpeedClose').addEventListener('click', () => openMobileSheet(null));
+    if (mMoreBtn) mMoreBtn.addEventListener('click', () => openMobileSheet(activeMobileSheet === 'more' ? null : 'more'));
+    if (mSheetMask) mSheetMask.addEventListener('click', () => openMobileSheet(null));
+    if ($('#mPlay')) $('#mPlay').addEventListener('click', () => $('#play')?.click());
+    if ($('#mRestart')) $('#mRestart').addEventListener('click', () => $('#restart')?.click());
+    if ($('#mMicBtn')) $('#mMicBtn').addEventListener('click', () => $('#micBtn')?.click());
+    if ($('#mPianoBtn')) $('#mPianoBtn').addEventListener('click', () => window.SMF_KB?.toggle?.());
+    if ($('#mVoiceBtn')) {
+      $('#mVoiceBtn').addEventListener('click', () => {
+        const order = ['piano', 'jennifer', 'both'];
+        const next = order[(order.indexOf(S.voice) + 1) % order.length];
+        document.querySelector('#seg button[data-m="' + next + '"]')?.click();
+      });
+    }
+
     if (moreBtn && moreMenu) {
       moreBtn.addEventListener('click', e => { e.stopPropagation(); openMore(moreMenu.hidden); });
+      if (moreMask) moreMask.addEventListener('click', () => openMore(false));
+      if (moreClose) moreClose.addEventListener('click', () => openMore(false));
+      ['#loop', '#waitBtn', '#examBtn', '#quizBtn'].forEach(sel => {
+        const el = $(sel);
+        if (el) el.addEventListener('click', () => {
+          if (document.body.classList.contains('ui-mobile')) openMobileSheet(null);
+        });
+      });
       document.addEventListener('click', e => {
-        if (!moreMenu.hidden && !e.target.closest?.('.more-wrap')) openMore(false);
+        if (!document.body.classList.contains('ui-mobile') && !moreMenu.hidden && !e.target.closest?.('.more-wrap')) {
+          openMore(false);
+        }
       });
     }
 
@@ -1901,9 +2077,26 @@
     stage.addEventListener('selectstart', e => e.preventDefault());
     stage.addEventListener('contextmenu', e => e.preventDefault());
 
-    window.addEventListener('resize', () => { build(); render(); });
+    let resizeTimer = 0;
+    const onViewportResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const vp = detectViewport();
+        const modeChanged = vp.isMobile !== lastMobileState;
+        syncResponsiveSlots(vp.isMobile);
+        const curW = Math.max(280, ($('#wrap')?.clientWidth || vp.vw) - 12);
+        syncHud();
+        if (modeChanged || Math.abs(curW - (S.lastBuildW || 0)) >= 2) build();
+        else applyScale();
+        render();
+      }, 60);
+    };
+    window.addEventListener('resize', onViewportResize);
+    window.addEventListener('orientationchange', () => setTimeout(onViewportResize, 160));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onViewportResize);
     window.addEventListener('keydown', e => {
       if (e.code === 'Escape') {
+        if (activeMobileSheet) { openMobileSheet(null); return; }
         if (moreMenu && !moreMenu.hidden) { openMore(false); return; }
         if (pad && pad.classList.contains('open')) { openPad(false); return; }
         if (S.selectLoop) { S.selectLoop = false; S.loopA = S.loopB = null; updateLoop(); return; }
@@ -1947,6 +2140,7 @@
 
   /* ---------------- 给下方小钢琴用的对外接口（keyboard.js 调用） ---------------- */
   window.SMF = {
+    relayout() { if (S.rows && S.rows.length) { applyScale(); render(); } },
     ensure() {
       const ctx = ensureCtx();
       void resumeAudio(ctx);
