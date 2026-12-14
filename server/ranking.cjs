@@ -7,7 +7,8 @@ const {randomBytes,createHmac}=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs');
 const path=require('node:path');
-const Melody=require('../intonation.js');
+const Sight=require('../scoring.js');
+const notes=require('../data/notes.json');
 const pieces=new Map(require('../data/pieces.json').pieces.map(p=>[p.no,p]));
 const root=path.resolve(__dirname,'..');
 const minute=60000, day=1440*minute, lifetime=30*day, ticketLifetime=15*minute;
@@ -30,15 +31,15 @@ function openStore(file) {
   db.exec(`
     PRAGMA busy_timeout=2000;
     PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS tickets(
+    CREATE TABLE IF NOT EXISTS sight_tickets(
       token TEXT PRIMARY KEY, owner TEXT UNIQUE, piece TEXT, started INTEGER);
-    CREATE INDEX IF NOT EXISTS expiry ON tickets(started);
-    CREATE TABLE IF NOT EXISTS best(
+    CREATE INDEX IF NOT EXISTS sight_expiry ON sight_tickets(started);
+    CREATE TABLE IF NOT EXISTS sight_best(
       piece TEXT, owner TEXT, name TEXT COLLATE NOCASE NOT NULL,
       score INTEGER CHECK(score BETWEEN 0 AND 100), saved INTEGER,
       PRIMARY KEY(piece,owner), UNIQUE(piece,name));
-    CREATE INDEX IF NOT EXISTS top ON best(piece,score DESC,saved);
-    CREATE INDEX IF NOT EXISTS retention ON best(saved);
+    CREATE INDEX IF NOT EXISTS sight_top ON sight_best(piece,score DESC,saved);
+    CREATE INDEX IF NOT EXISTS sight_retention ON sight_best(saved);
   `);
   return db;
 }
@@ -58,10 +59,16 @@ function makeServer({preview=false,file=':memory:',origin,secret=random(),clock=
   }
   const get=(sql,...params)=>db.prepare(sql).get(...params);
   const run=(sql,...params)=>db.prepare(sql).run(...params);
+  // V3.4 pitch-only data cannot be converted to a performance. Keep it
+  // private until its existing expiry, including across a rollback.
+  const legacy=table=>!!get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",table);
+  const oldScores=legacy('best'), oldTickets=legacy('tickets');
   function prune(now) {
+    if(oldScores)run('DELETE FROM best WHERE saved<=?',now-lifetime);
+    if(oldTickets)run('DELETE FROM tickets WHERE started<=?',now-ticketLifetime);
     for (const [key,b] of buckets) if (now>=b.until) buckets.delete(key);
-    run('DELETE FROM tickets WHERE started<=?',now-ticketLifetime);
-    run('DELETE FROM best WHERE saved<=?',now-lifetime);
+    run('DELETE FROM sight_tickets WHERE started<=?',now-ticketLifetime);
+    run('DELETE FROM sight_best WHERE saved<=?',now-lifetime);
   }
   prune(clock());
   const timer=setInterval(()=>{
@@ -70,14 +77,14 @@ function makeServer({preview=false,file=':memory:',origin,secret=random(),clock=
   },minute);
   timer.unref();
   function mine(piece,owner,now) {
-    const row=get('SELECT score FROM best WHERE piece=? AND owner=? AND saved>?',piece,owner,now-lifetime);
+    const row=get('SELECT score FROM sight_best WHERE piece=? AND owner=? AND saved>?',piece,owner,now-lifetime);
     if (!row) return null;
-    return {...row,rank:get('SELECT COUNT(*)+1 AS n FROM best WHERE piece=? AND score>? AND saved>?',
+    return {...row,rank:get('SELECT COUNT(*)+1 AS n FROM sight_best WHERE piece=? AND score>? AND saved>?',
       piece,row.score,now-lifetime).n};
   }
   function board(piece,owner,now) {
     if (!pieces.has(piece)) invalid();
-    const rows=db.prepare(`SELECT name,score,owner=? AS mine FROM best
+    const rows=db.prepare(`SELECT name,score,owner=? AS mine FROM sight_best
       WHERE piece=? AND saved>? ORDER BY score DESC, saved, name LIMIT 20`).all(owner,piece,now-lifetime);
     let rank=0;
     rows.forEach((row,i)=>{
@@ -85,24 +92,28 @@ function makeServer({preview=false,file=':memory:',origin,secret=random(),clock=
       row.rank=rank;
       row.mine=!!row.mine;
     });
-    return {rows,mine:mine(piece,owner,now),
-      count:get('SELECT COUNT(*) AS n FROM best WHERE piece=? AND saved>?',piece,now-lifetime).n};
+    return {scheme:Sight.version,rows,mine:mine(piece,owner,now),
+      count:get('SELECT COUNT(*) AS n FROM sight_best WHERE piece=? AND saved>?',piece,now-lifetime).n};
   }
   function write(route,body,owner,ip,now) {
-    strict(body,route==='submit'?['piece','ticket','consent','name','cents']:['piece']);
+    const fields=route==='submit' ? ['piece','ticket','consent','name','cents','timing','scheme'] :
+      route==='start' ? ['piece','scheme'] : ['piece'];
+    strict(body,fields);
     const {piece}=body, p=pieces.get(piece);
     if (!p) invalid();
+    if(route!=='remove' && body.scheme!==Sight.version)fail(400,'请刷新后使用综合视唱评分。');
     if (route==='start') {
       limit('starts:'+owner,6,minute,now);
       limit('startIP:'+ip,60,minute,now);
-      if (get('SELECT COUNT(*) AS n FROM tickets').n>=5000) fail(429,'挑战人数较多。');
+      if (get('SELECT COUNT(*) AS n FROM sight_tickets').n>=5000) fail(429,'挑战人数较多。');
       const ticket=random();
-      run('INSERT OR REPLACE INTO tickets VALUES (?,?,?,?)',hash(ticket),owner,piece,now);
-      return {ticket,ttlMs:ticketLifetime};
+      run('INSERT OR REPLACE INTO sight_tickets VALUES (?,?,?,?)',hash(ticket),owner,piece,now);
+      return {scheme:Sight.version,ticket,ttlMs:ticketLifetime};
     }
     if (route==='remove') {
-      run('DELETE FROM best WHERE piece=? AND owner=?',piece,owner);
-      run('DELETE FROM tickets WHERE owner=? AND piece=?',owner,piece);
+      if(oldScores)run('DELETE FROM best WHERE piece=? AND owner=?',piece,owner);
+      run('DELETE FROM sight_best WHERE piece=? AND owner=?',piece,owner);
+      run('DELETE FROM sight_tickets WHERE owner=? AND piece=?',owner,piece);
       return {removed:true};
     }
     limit('posts:'+owner,4,minute,now);
@@ -113,24 +124,28 @@ function makeServer({preview=false,file=':memory:',origin,secret=random(),clock=
     if (typeof ticket!=='string'|| !/^[0-9a-f]{64}$/.test(ticket) ||
         !Array.isArray(cents) || cents.length!==p.noteCount ||
         cents.some(c=>c!==null && (!Number.isInteger(c)||Math.abs(c)>9600))) invalid();
-    const grade=Melody.grade(cents);
-    if (grade.valid*5<p.noteCount*4) fail(400,'覆盖不足 80%。');
+
     const token=hash(ticket);
-    const t=get('SELECT started FROM tickets WHERE token=? AND owner=? AND piece=?',token,owner,piece);
+    const t=get('SELECT started FROM sight_tickets WHERE token=? AND owner=? AND piece=?',token,owner,piece);
     if (!t || now-t.started>=ticketLifetime) fail(409,'本次挑战已失效或已提交，请重新挑战。');
+    const scope=notes[p.id];
+    if(!Sight.validTiming(body.timing,cents,scope))invalid();
+    const grade=Sight.grade(cents,body.timing,scope);
+    if(grade.valid*5<p.noteCount*4 || grade.hits*5<p.noteCount*4)
+      fail(400,'有效音高和独立起音均需覆盖至少 80%。');
     if (now-t.started < p.beats*minute/p.bpm-250) fail(409,'请完整唱完本曲。');
-    run('DELETE FROM best WHERE piece=? AND saved<=?',piece,now-lifetime);
-    if (get('SELECT 1 FROM best WHERE piece=? AND name=? AND owner<>?',piece,name,owner))
+    run('DELETE FROM sight_best WHERE piece=? AND saved<=?',piece,now-lifetime);
+    if (get('SELECT 1 FROM sight_best WHERE piece=? AND name=? AND owner<>?',piece,name,owner))
       fail(409,'本曲已有同名昵称，请更换。');
     const old=mine(piece,owner,now);
-    if (!old && get('SELECT COUNT(*) AS n FROM best WHERE piece=?',piece).n>=2000)
+    if (!old && get('SELECT COUNT(*) AS n FROM sight_best WHERE piece=?',piece).n>=2000)
       fail(429,'本曲当前名额已满。');
     limit('daily:'+owner,20,day,now);
     limit('dailyIP:'+ip,300,day,now);
     limit('dailyName:'+hash(piece+name.toLowerCase()),12,day,now);
-    run('DELETE FROM tickets WHERE token=?',token);
+    run('DELETE FROM sight_tickets WHERE token=?',token);
     const updated=!old || grade.score>old.score;
-    if (updated) run('INSERT INTO best VALUES (?,?,?,?,?) ON CONFLICT(piece,owner) DO UPDATE SET name=excluded.name, score=excluded.score, saved=excluded.saved',
+    if (updated) run('INSERT INTO sight_best VALUES (?,?,?,?,?) ON CONFLICT(piece,owner) DO UPDATE SET name=excluded.name, score=excluded.score, saved=excluded.saved',
       piece,owner,name,grade.score,now);
     return {updated,...mine(piece,owner,now)};
   }
@@ -200,7 +215,7 @@ function makeServer({preview=false,file=':memory:',origin,secret=random(),clock=
 
 function serveSite(uri,res,head) {
   const name=uri==='/'?'index.html':uri.slice(1);
-  if (!/^(LICENSE|THIRD-PARTY-NOTICES\.md|index\.html|(?:player|pitch|intonation|keyboard|audio|sw|ranking|quiz)\.js|bravura-subset\.otf|data\/(pieces|notes|keys)\.json|samples\/(piano|jennifer)\.json)$/.test(name)) {
+  if (!/^(LICENSE|THIRD-PARTY-NOTICES\.md|index\.html|(?:player|pitch|intonation|scoring|keyboard|audio|sw|ranking|quiz)\.js|bravura-subset\.otf|data\/(pieces|notes|keys)\.json|samples\/(piano|jennifer)\.json)$/.test(name)) {
     res.writeHead(404); res.end(); return;
   }
   const stat=fs.statSync(path.join(root,name));

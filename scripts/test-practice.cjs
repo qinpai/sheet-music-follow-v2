@@ -1,6 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
+const Sight = require('../scoring.js');
 const Melody = require('../intonation.js');
 const read = path => readFileSync(require.resolve('../'+path),'utf8');
 
@@ -111,12 +112,79 @@ test('曲库的音高、时值、曲号、小节以及音符数一致',()=>{
   }
 });
 
+test('10 曲 695 音按原时值和选定速度独唱，评分上下界及请求大小',()=>{
+  const pieces=JSON.parse(read('data/pieces.json')).pieces;
+  const rows=JSON.parse(read('data/notes.json'));
+  let total=0;
+  for(const p of pieces){
+    const notes=rows[p.id], cents=notes.map(()=>0);
+    total+=notes.length;
+    const timing=notes.map(n=>[1000*n.s,1000*n.d]);
+    assert.equal(Sight.grade(cents,timing,notes).score,100);
+    assert.ok(Sight.validTiming(timing,cents,notes));
+    const body={piece:p.no,name:'歌'.repeat(12),consent:true,ticket:'f'.repeat(64),
+      scheme:Sight.version,cents:cents.map(()=>-9600),timing};
+    assert.ok(Buffer.byteLength(JSON.stringify(body))<4096);
+    for(const bpm of [p.bpm,Math.round(p.bpm*.75)]){
+      const track=new Sight.Rhythm();
+      for(let t=0;t<p.beats;t+=bpm/3600){
+        const n=notes.find(n=>t>=n.s&&t<n.s+n.d-.055*bpm/60);
+        track.sample(t,n?n.p-4:null,n ? .08:0,bpm);
+      }
+      const actual=track.measure(notes,cents);
+      assert.ok(Sight.validTiming(actual,cents,notes));
+      const result=Sight.grade(cents,actual,notes);
+      assert.equal(result.hits,notes.length,p.no);
+      assert.ok(result.score>=98 && result.score<=100);
+    }
+  }
+  assert.equal(total,695);
+});
+
+test('音分宽容曲线、节奏比例、漏唱、拖长重复音和调高漂移分别影响分项',()=>{
+  for(const [e,y] of [[0,1],[35,1],[50,.9],[75,.6],[100,.2],[120,0]])
+    assert.ok(Math.abs(Sight.credit(-e)-y)<1e-6);
+  const scope=[0,1,2,3].map(s=>({s,d:1,p:60})),cents=[0,0,0,0];
+  const times=scope.map(n=>[n.s*1000,900]);
+  const clean=Sight.grade(cents,times,scope);
+  assert.deepEqual([clean.melody,clean.rhythm,clean.completeness],[70,20,10]);
+  assert.equal(Sight.grade(cents,null,scope).score,100);
+  const late=Sight.grade(cents,[[0,900],[1300,300],[2000,900],[3000,900]],scope);
+  assert.ok(late.rhythm<clean.rhythm && late.issues.some(i=>i.reason==='起音偏晚'));
+  assert.equal(late.melody,70);
+  assert.equal(Sight.grade([0,0,0,150],times,scope).tuning,0);
+  const short=Sight.grade([0,0,null,null],[...times.slice(0,2),null,null],scope);
+  assert.ok(short.score<=50 && !short.reachedEnd);
+  const r=new Sight.Rhythm();
+  for(let i=0;i<240;i++)r.sample(i/60,60,.1,60);
+  const held=Sight.grade(cents,r.measure(scope,cents),scope);
+  assert.equal(held.hits,1);
+  assert.ok(held.issues.some(x=>x.reason.includes('重新起音')));
+  const rest=[{s:0,d:1},{s:2,d:1}];
+  assert.ok(Sight.grade([0,0],[[0,1950],[2000,850]],rest).issues.some(x=>x.reason.includes('休止')));
+});
+
+test('模拟考试只在整段起音一致时校正速度，不能把拖长的同音凭空分开',()=>{
+  const notes=Array.from({length:8},(_,s)=>({s,d:1,p:60+s}));
+  for(const scale of [.92,1.08]){
+    const track=new Sight.Rhythm();
+    for(let i=0;i<480;i++){
+      const t=i/60;
+      track.sample(t*scale+.04,t%1<.85?60+Math.floor(t):null,t%1<.85 ? .09:0,60);
+    }
+    const fitted=track.align(notes);
+    assert.ok(fitted && Math.abs(fitted.scale-scale)<.01);
+    assert.equal(Sight.grade(notes.map(()=>0),fitted.measure(notes,notes.map(()=>0)),notes).score,100);
+    assert.equal(track.align(notes.slice(1)),null);
+  }
+});
+
 test('脚本、字体、曲谱和离线缓存的发布版本一致',()=>{
   const html=read('index.html'), sw=read('sw.js'), player=read('player.js');
   const version=sw.match(/const VERSION = '([^']+)'/)[1];
   const pack=sw.match(/const SAMPLE_VERSION = '([^']+)'/)[1];
   assert.ok(html.includes("window.SMF_VERSION = '"+version+"'"));
-  for (const name of ['player.js','audio.js','keyboard.js','intonation.js','ranking.js','pitch.js','quiz.js','bravura-subset.otf']) {
+  for (const name of ['player.js','audio.js','keyboard.js','intonation.js','scoring.js','ranking.js','pitch.js','quiz.js','bravura-subset.otf']) {
     assert.ok(html.includes(name+'?v='+version),name);
     assert.ok(sw.includes("'"+name+"'"),name);
   }

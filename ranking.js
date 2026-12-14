@@ -50,17 +50,17 @@
   function checkExpiry() {
     if (attempt && !busy && Date.now()>=expiresAt) finish('挑战已过期，请重新挑战。');
   }
-  function report(ticket, info, cents, grade) {
+  function report(ticket, info, cents, grade, timing) {
     clearForm();
     reportPiece=info.no;
     $('rankResult').textContent='';
-    const enough=grade.valid*5>=info.noteCount*4 && cents.length===info.noteCount;
-    attempt=ticket && enough ? {ticket,piece:info.no,cents} : null;
+    const enough=timing && grade.valid*5>=info.noteCount*4 && grade.hits*5>=info.noteCount*4 && cents.length===info.noteCount;
+    attempt=ticket && enough ? {ticket,piece:info.no,cents,timing,scheme:SightReading.version} : null;
     form.hidden=!attempt;
     if (attempt) expiryTimer=setTimeout(checkExpiry,Math.max(0,expiresAt-Date.now()));
     $('rankEligibility').textContent=attempt ? '挑战完成 · 可自愿上榜，提交前不会发送成绩。' :
-      ticket ? '有效覆盖不足 80%，本轮仅保留本地评分。' :
-      '本次为练习分。点「本曲排行榜」开始无伴奏挑战。';
+      ticket ? '音高或独立起音覆盖不足 80%，本轮仅保留本地评分。' :
+      '仅保留本地练习分。点「综合视唱榜」可另开挑战。';
     validate();
   }
   function validate() {
@@ -100,6 +100,7 @@
     try {
       const result=await api('board?piece='+encodeURIComponent(piece.no));
       if (seq!==view) return;
+      if(result.scheme!==SightReading.version)throw Error('服务器尚未更新综合视唱榜，请联系维护者。');
       $('rankStatus').textContent=result.mine ? '我的最高分 '+result.mine.score+' · 第 '+result.mine.rank+' 名' :
         result.rows.length ? '共 '+result.count+' 条成绩' : '还没有成绩，来试试第一名吧。';
       $('rankRemove').hidden=!result.mine;
@@ -126,7 +127,7 @@
     window.SMF.pause();
     window.PitchMeter.stop(!window.PitchMeter.isActive() && !$('pitchBar').hidden);
     piece=window.SMF.pieceInfo();
-    $('rankTitle').textContent='音准榜 · '+piece.title;
+    $('rankTitle').textContent='综合视唱榜 · '+piece.title;
     panel.hidden=$('rankMask').hidden=false;
     panel.classList.add('open');
     panel.scrollTop=0;
@@ -158,7 +159,8 @@
     try {
       const ok=await window.PitchMeter.challenge(async()=>{
         const start=Date.now();
-        const result=await api('start',{piece:piece.no});
+        const result=await api('start',{piece:piece.no,scheme:SightReading.version});
+        if(result.scheme!==SightReading.version || !result.ticket)throw Error('请更新排行榜服务。');
         if (seq===view) expiresAt=start+(result.ttlMs ?? 900000);
         return result.ticket;
       });

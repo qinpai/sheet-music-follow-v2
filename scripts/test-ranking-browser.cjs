@@ -15,9 +15,12 @@ async function test(){
     browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
     const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
     page.setDefaultTimeout(6500);
-    const errors=[], calls=[];
+    const errors=[], calls=[], sent=[];
     page.on('pageerror',err=>errors.push(err.message));
-    page.on('request',r=>{if(r.url().includes('/api/rank/'))calls.push(r.url().split('/').pop())});
+    page.on('request',r=>{
+      if(r.url().includes('/api/rank/'))calls.push(r.url().split('/').pop());
+      if(r.url().endsWith('/api/rank/submit'))sent.push(r.postDataJSON());
+    });
     await page.addInitScript(()=>{
       window.rates=[];
       const original=AudioBufferSourceNode.prototype.start;
@@ -43,7 +46,12 @@ async function test(){
           await new Promise(requestAnimationFrame);
         }
         const t=ctx.currentTime;
-        for(const n of notes) osc.frequency.setValueAtTime(440*2**((n.p+shift-69)/12),t+sec*n.s);
+        for(const n of notes){
+          const at=t+sec*n.s;
+          osc.frequency.setValueAtTime(440*2**((n.p+shift-69)/12),at);
+          gain.gain.setValueAtTime(.11,at);
+          gain.gain.setValueAtTime(0,at+sec*n.d-.062);
+        }
         osc.start(t);osc.stop(t+sec*26);
       };
     });
@@ -74,9 +82,11 @@ async function test(){
     await page.tap('#rankStart');
     await page.waitForFunction(()=>PitchMeter.ranking());
     assert.ok(await page.isDisabled('#pitchGuide'));
+    assert.ok(await page.isHidden('#pitchNeedle'));
     await page.evaluate(()=>sing(-4));
     await page.waitForSelector('#rankForm:visible',{timeout:19500});
     const score=Number(await page.innerText('#prScore'));
+    console.log(await page.innerText('#prBreakdown'),await page.innerText('#prDetail'));
     assert.ok(score>=90&&score<=100,'expected clean relative singing: '+score);
     assert.ok(await page.isDisabled('#rankSend'));
     await page.fill('#rankName','试唱者');
@@ -96,6 +106,8 @@ async function test(){
     await page.tap('#rankSend');
     await page.waitForFunction(()=>document.querySelector('#rankResult').textContent.includes('已上榜'));
     assert.equal(calls.filter(x=>x==='submit').length,1);
+    assert.deepEqual(Object.keys(sent[0]).sort(),['cents','consent','name','piece','scheme','ticket','timing']);
+    assert.equal(sent[0].scheme,'sight-35');
     await page.tap('#prRank');
     await page.waitForSelector('#rankList li.mine');
     assert.equal(await page.innerText('#rankList strong'),score+' 分');
@@ -139,6 +151,24 @@ async function test(){
     assert.equal(await page.evaluate(()=>PitchMeter.ranking() || PitchMeter.isActive()),false);
     assert.ok(await page.isHidden('#rankForm'));
     assert.equal(calls.filter(x=>x==='submit').length,1);
+    await page.tap('#prClose');
+    await page.setViewportSize({width:390,height:844});
+    await page.tap('#mMoreBtn');
+    await page.selectOption('#mockSpeed','1.1');
+    const traffic=calls.length;
+    await page.tap('#mockStart');
+    await page.waitForFunction(()=>PitchMeter.assessing()&&!PitchMeter.ranking());
+    await page.evaluate(()=>sing(3));
+    await page.waitForSelector('#prDialog.open',{timeout:19500});
+    assert.match(await page.innerText('#prCoverage'),/模拟考试/);
+    assert.ok(Number(await page.innerText('#prScore'))>=90);
+    assert.ok(await page.isHidden('#rankForm'));
+    await page.locator('#prCheck input').first().check();
+    await snap(page,'mock-report');
+    await page.tap('#prClose');
+    await page.tap('#pitchReportBtn');
+    assert.match(await page.innerText('#prCoverage'),/模拟考试/);
+    assert.equal(calls.length,traffic);
     assert.deepEqual(errors,[]);
     console.log({rates,score,calls,errors});
   } finally {await browser?.close();server.close();server.closeAllConnections();}

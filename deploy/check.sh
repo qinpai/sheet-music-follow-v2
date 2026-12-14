@@ -8,7 +8,8 @@ get() {
     *) curl -fsS --max-time 20 "$base/$1" ;;
   esac
 }
-get '' | grep 'ranking.js?v=20261213v23' >/dev/null || { echo 'Stale index or missing front end'; exit 1; }
-get 'ranking.js?v=20261213v23' | grep 'RankBoard' >/dev/null || exit 1
-get 'api/rank/board?piece=08' | grep '"rows":\[' >/dev/null || { echo 'Ranking route unavailable'; exit 1; }
-echo 'OK: V3.4.1 page, ranking.js and public read API. No scores posted.'
+get '' | grep 'ranking.js?v=20261214v35' >/dev/null || { echo 'Stale index or missing front end'; exit 1; }
+get 'scoring.js?v=20261214v35' | grep 'sight-35' >/dev/null || { echo 'Missing sight reading scorer'; exit 1; }
+get 'ranking.js?v=20261214v35' | grep 'RankBoard' >/dev/null || exit 1
+get 'api/rank/board?piece=08' | grep '"scheme":"sight-35"' >/dev/null || { echo 'Ranking route unavailable'; exit 1; }
+echo 'OK: V3.5 page, scoring.js, ranking.js and composite board. No scores posted.'

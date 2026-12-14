@@ -763,7 +763,7 @@
     if (idx === S.curIndex) return;
     S.curIndex = idx;
     const rawMidi = idx >= 0 ? S.notes[idx].p : null;
-    const nextMidi = S.exam || (S.wait && (!S.waitHint || S.waitDone)) ? null : rawMidi;
+    const nextMidi = S.exam || window.PitchMeter?.assessing() || (S.wait && (!S.waitHint || S.waitDone)) ? null : rawMidi;
     if (nextMidi !== S.activeMidi) {
       S.activeMidi = nextMidi;
       notifyState();
@@ -1264,7 +1264,7 @@
       }
     }
     const until = audioBeat + 0.3 * S.bpm / 60;
-    if (S.metro) {
+    if (S.metro && !window.PitchMeter?.assessing()) {
       if (S.metroNext === null || S.metroNext < audioBeat - 0.05) {
         S.metroNext = Math.ceil(Math.max(S.startBeat, audioBeat) - 1e-6);
       }
@@ -2309,12 +2309,17 @@
       pause();
       return play(count);
     },
-    prepareRank() {
+    refreshTakeHints(){
+      if(!S.piece || !S.notes.length)return;
+      S.curIndex=-2;
+      paintAt(beatNow());
+    },
+    prepareRank(rate=1) {
       if (S.playing) pause();
       if (S.wait) $('#waitExit').click();
       S.loopA = S.loopB = null;
       S.selectLoop = S.faster = false;
-      S.bpm = S.piece.bpm;
+      S.bpm = Math.round(S.piece.bpm*rate);
       S.countIn = true;
       $('#countIn').setAttribute('aria-pressed','true');
       updateLoop();
@@ -2339,6 +2344,9 @@
     practiceNotes: () => window.SMF.currentNotes().filter(n =>
       n.s >= (S.loopA ?? 0)*S.bpb && n.s < loopEnd() &&
       (!S.wait || n.index >= (S.waitRange?.first ?? 0))),
+    // Input frames and the guide use the same audio clock, in score beats.
+    captureBeat: () => S.playing && !S.wait && !S.loading && !S.counting
+      ? beatNow()-.06*S.bpm/60 : null,
     scoringTarget: () => {
       if (S.wait) return S.waitDone ? null : window.SMF.currentTargetNote();
       if (!S.playing || S.loading || S.counting) return null;
@@ -2421,7 +2429,7 @@
       return { ctx, at:start+.46 };
     },
     async playMidi(midi, dur = 0.9, voiceOverride = 'piano') {
-      if (window.PitchMeter?.ranking()) return false;
+      if (window.PitchMeter?.assessing()) return false;
       const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx);
@@ -2435,7 +2443,7 @@
       return emit(midi, now + .01, Math.max(.08, dur), voice, .01, 0, S.previews);
     },
     hold(midi) {
-      if (window.PitchMeter?.ranking()) return {stop(){}};
+      if (window.PitchMeter?.assessing()) return {stop(){}};
       const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx), voice = S.voice;
@@ -2480,7 +2488,7 @@
       return { stop: stopAll };
     },
     async note(midi, dur) {
-      if (window.PitchMeter?.ranking()) return false;
+      if (window.PitchMeter?.assessing()) return false;
       const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx), voice = S.voice;

@@ -91,10 +91,31 @@ async function main(){
     await p.waitForSelector('#prDialog.open');
     assert.match(await p.innerText('#waitInfo'),/跳过 40.*首答正确 1\/2.*完成 2\/42/);
     assert.match(await p.innerText('#prHitSub'),/1\/2/);
+    assert.match(await p.innerText('#prLevel'),/音准专项/);
     assert.match(await p.innerText('#rankEligibility'),/本地评分/);
     assert.ok(await p.isHidden('#prRank'));
     console.log('PASS: delayed microphone, layout recovery, corrected note, missing ranking script');
     await p.close();
+
+    const exam=await page(true);
+    const requests=[];
+    exam.on('request',r=>{if(r.url().includes('api/rank/'))requests.push(r.url());});
+    await exam.goto(url);await ready(exam);
+    await exam.tap('#mMoreBtn');
+    await exam.selectOption('#mockSpeed','.75');
+    await exam.tap('#mockStart');
+    await exam.waitForFunction(()=>PitchMeter.assessing());
+    assert.equal(await exam.evaluate(()=>SMF.bpm()),81);
+    assert.ok(!await exam.evaluate(()=>PitchMeter.ranking() || PitchMeter.guideEnabled()));
+    for(const id of ['#pitchNeedle','#pitchGuide','#pitchSung','#score .lyr'])
+      assert.ok(await exam.locator(id).first().isHidden(),id);
+    assert.ok(await exam.isVisible('#pitchHint'));
+    await exam.tap('#mPlay');
+    assert.match(await exam.innerText('#pitchHint'),/退出模考/);
+    assert.ok(await exam.isVisible('#pitchGuide'));
+    assert.deepEqual(requests,[]);
+    await exam.close();
+    console.log('PASS: local mock at 75%, no hints, no API calls, pause exits');
 
     const m=await page(true);
     await m.goto(url);await ready(m);

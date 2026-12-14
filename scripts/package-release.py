@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 files = [
     ".dockerignore", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md", "DEPLOY.md",
     "index.html", "audio.js", "keyboard.js", "player.js", "pitch.js", "quiz.js",
-    "intonation.js", "ranking.js", "sw.js", "bravura-subset.otf",
+    "intonation.js", "scoring.js", "ranking.js", "sw.js", "bravura-subset.otf",
     "data/pieces.json", "data/notes.json", "data/keys.json",
     "samples/piano.json", "samples/jennifer.json", "server/ranking.cjs",
     "deploy/Dockerfile", "deploy/compose.yaml", "deploy/install.sh", "deploy/check.sh",

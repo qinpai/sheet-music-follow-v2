@@ -7,7 +7,7 @@
 <style>
   @font-face{
     font-family:'StudyScore';
-    src:url('bravura-subset.otf?v=20261213v23') format('opentype');
+    src:url('bravura-subset.otf?v=20261214v35') format('opentype');
     font-display:swap;
   }
   :root{
@@ -309,7 +309,7 @@
   }
   .kbc{position:sticky; left:0}
 
-  /* 音画校准底部面板 & 考前速刷 / 音准可视化报告 / 移动端设置抽屉 */
+  /* 音画校准底部面板 & 考前速刷 / 视唱练习报告 / 移动端设置抽屉 */
   #moreMask,#syncmask,#quizMask,#prMask{position:fixed; inset:0; z-index:58; background:rgba(30,26,20,.36); display:none}
   #moreMask.open,#syncmask.open,#quizMask.open,#prMask.open{display:block}
   #syncpad{
@@ -389,7 +389,7 @@
     font:600 13px/1 inherit; cursor:pointer;
   }
 
-  /* 音准可视化报告弹窗 */
+  /* 视唱练习报告弹窗 */
   #prDialog{
     position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:62; display:none;
     width:min(580px, calc(100vw - 24px)); max-height:calc(100dvh - 28px); overflow:auto;
@@ -862,6 +862,22 @@
   @media(max-width:480px) {
     body.ui-mobile[data-orient="landscape"] #pitchBar.rank-notice{max-height:104px}
   }
+  body.independent-take #score :is(.lyr,.od){visibility:hidden!important}
+  #mockStart{background:var(--ok);border:none;border-radius:9px;color:white;min-height:38px;padding:6px 10px;cursor:pointer}
+  #mockSpeed{min-width:0;max-width:36%;font-size:13px}
+  .mock-tip{margin:0;font-size:12px;line-height:1.5;color:var(--dim)}
+  #pitchBar.assessing :is(#pitchSung,#pitchTarget,#pitchState,.pitch-gauge-wrap,#pitchMode,#pitchGuide,#pitchDev,#pitchReport,#pitchFlagWeak){display:none!important}
+  #pitchBar.assessing .eacts{display:flex;flex:0 1 auto;width:auto}
+  #prLevel{display:block;margin:6px 0 9px;font-size:14px}
+  #prBreakdown .part{display:grid;grid-template-columns:4.2em 1fr 5em;align-items:center;gap:8px;margin:5px 0}
+  #prBreakdown .part i{background:rgba(67,102,76,.12);height:7px;border-radius:6px}
+  #prBreakdown .part i::before{content:"";display:block;height:100%;width:var(--pct);background:var(--ok);border-radius:inherit}
+  #prBreakdown .part strong{text-align:right;font-variant-numeric:tabular-nums}
+  #prDetail{font-size:12px;color:var(--dim);margin:6px 0}
+  #prCheck{margin:10px 0;padding:6px 12px;border-radius:12px;border:1px solid var(--edge);font-size:13px;min-width:0}
+  #prCheck legend{color:var(--ok);font-weight:bold}
+  #prCheck label{display:flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
+  #prCheck input{accent-color:var(--ok);width:16px;height:16px;flex:none}
 </style>
 </head>
 <body class="booting">
@@ -1019,7 +1035,7 @@
       </select>
       <button id="pitchGuide" type="button" aria-pressed="false">唱名伴奏 · 关</button>
       <button id="pitchRefBtn" type="button" hidden title="播放当前目标音，未定位时播放主音">听基准音</button>
-      <button id="pitchReportBtn" type="button">音准报告</button>
+      <button id="pitchReportBtn" type="button">视唱报告</button>
     </div>
   </div>
   <div class="pitch-gauge-wrap">
@@ -1095,7 +1111,7 @@
       <button id="loop" type="button" title="框选 A-B 小节区间循环练习">循环</button>
       <button id="faster" type="button" aria-pressed="false" hidden title="循环区间每完整练完一遍自动 +5 BPM">渐进 +5</button>
       <button id="waitBtn" type="button" aria-pressed="false" title="走到每个音符自动暂停，弹对键或唱准音才推进">跟弹</button>
-      <button id="micBtn" disabled type="button" aria-pressed="false" title="默认自由起调，用唱名唱出相对旋律。仅本机测音高，不识别发音">测音准</button>
+      <button id="micBtn" disabled type="button" aria-pressed="false" title="默认自由起调，用唱名唱出相对旋律。本机分析旋律、节奏和完整性，唱名自行核对">测音准</button>
       <button id="metro" type="button" aria-pressed="false">节拍器</button>
     </div>
     <span class="more-wrap" id="moreWrap">
@@ -1105,7 +1121,11 @@
         <div class="m-item"><label for="layoutChoice"><b>界面布局</b></label>
           <select id="layoutChoice"><option value="auto">自动识别</option><option value="mobile">手机布局</option><option value="desktop">电脑布局</option></select>
         </div>
-        <div class="m-item"><b>本曲音准榜</b><button type="button" id="rankOpen" disabled>排行榜与挑战</button></div>
+        <div class="m-item"><label for="mockSpeed"><b>本曲模考</b></label>
+          <select id="mockSpeed" aria-label="模拟考试速度"><option value=".75">慢速 75%</option><option value=".9">舒缓 90%</option><option value="1" selected>原速</option><option value="1.1">加速 110%</option></select>
+          <button type="button" id="mockStart" disabled>开麦模考</button></div>
+        <p class="mock-tip">预备拍后看纯谱唱唱名，结束看报告。暂停或跳转会退出模考。</p>
+        <div class="m-item"><b>综合视唱榜</b><button type="button" id="rankOpen" disabled>排行榜与挑战</button></div>
         <div class="m-mobile-sec">
           <div class="m-grid-2" id="mModeSlot"></div>
           <div id="mVoiceSlot"></div>
@@ -1219,29 +1239,37 @@
 </div>
 
 <div id="prMask"></div>
-<div id="prDialog" role="dialog" aria-modal="true" aria-label="音准可视化报告">
-  <div class="hd"><b id="prTitle">音准可视化报告</b><button class="x" id="prClose" type="button" aria-label="关闭">×</button></div>
+<div id="prDialog" role="dialog" aria-modal="true" aria-label="视唱练习报告">
+  <div class="hd"><b id="prTitle">视唱练习报告</b><button class="x" id="prClose" type="button" aria-label="关闭">×</button></div>
   <div id="prEmpty" hidden>
     尚无有效记录。开麦后按播放或跟弹，用谱上的唱名连续唱一段。
   </div>
   <div id="prContent" hidden>
     <section class="grade-panel">
-      <div class="grade-line"><span aria-label="音准分数"><strong id="prScore"></strong> / 100</span>
-        <button id="prRank" type="button">本曲排行榜</button></div>
+      <div class="grade-line"><span aria-label="练习分数"><strong id="prScore"></strong> / 100</span>
+        <button id="prRank" type="button">综合视唱榜</button></div>
+      <strong id="prLevel"></strong>
       <div id="prBreakdown"></div>
-      <details><summary>分数怎么算</summary>逐音比较音高，再比较相邻音程。偏差在 20 音分内得满分，至 100 音分线性降至零。未测音和断开的音程不计分，分母仍为整段。总分四舍五入，单音练习只计音高。命中率另按 ±60 音分统计。</details>
+      <div id="prDetail"></div>
+      <details><summary>分数怎么算</summary>定速视唱共 100 分。旋律 70 分（相对或原调音高 40、相邻音程 25、调高稳定 5），节奏 20 分（起音间隔 10、时值与休止 6、速度稳定 4），完整性 10 分（覆盖 5、连贯 3、唱至曲末 2）。逐音练习和单音片段只评音准，折算为百分制。音高偏差在 35 音分以内得满分，达到 120 音分得零分，命中另按 ±60 音分统计。漏唱降低覆盖，音程不跨漏唱处计算。评级仅供复习参考。</details>
       <p id="rankEligibility"></p>
       <form id="rankForm" hidden autocomplete="off">
         <label for="rankName">公开昵称 · 2–12 个汉字、字母、数字或下划线</label>
         <input id="rankName" type="text" placeholder="请使用昵称，避免真实姓名" maxlength="12" required autocomplete="off" spellcheck="false">
-        <label class="consent"><input type="checkbox" id="rankConsent" required>我同意提交昵称、曲号与逐音偏差用于计分，并公开昵称和本曲最高分，保留 30 天。不上传录音。</label>
+        <label class="consent"><input type="checkbox" id="rankConsent" required>我同意提交昵称、曲号、逐音偏差、起音与时值数据用于综合计分，并公开昵称和本曲最高分，保留 30 天。不上传录音。</label>
         <button id="rankSend" type="submit" disabled>同意并提交成绩</button>
       </form>
       <div id="rankResult" role="status"></div>
     </section>
     <p id="prCoverage"></p>
     <p id="prIntervals"></p>
-    <p class="practice-note">请用谱上的唱名唱旋律。只测音高，不识别唱名发音，也不评节奏。未测音无法判断，外放声音可能被拾取。</p>
+    <fieldset id="prCheck">
+      <legend>唱名自查 · 仅本次查看，不计分</legend>
+      <label><input type="checkbox"> 我按谱唱出了对应的唱名</label>
+      <label><input type="checkbox"> 我没有用哼唱或单个元音代替唱名</label>
+      <label><input type="checkbox"> 我能独立唱完整曲</label>
+    </fieldset>
+    <p class="practice-note">不识别唱名发音。外放、设备延迟与换气可能影响检测，建议戴耳机。练习分不代表课程成绩。</p>
     <div class="pr-kpis">
       <div class="pr-kpi pr-kpi-ring">
         <svg id="prRing" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -1263,7 +1291,7 @@
     </div>
     <div class="pr-sec-hd">逐音音分曲线<span>绿带为练习范围（±60¢）· 点击音点定位</span></div>
     <div class="pr-chart-box"><svg id="prCurve" viewBox="0 0 500 148" xmlns="http://www.w3.org/2000/svg"></svg></div>
-    <div class="pr-sec-hd">小节音准热力图<span>显示最偏音误差 · 点击任意小节直接跳转</span></div>
+    <div class="pr-sec-hd">小节练习图<span>音高偏差或节奏提示 · 点击任意小节直接跳转</span></div>
     <div id="prHeatmap"></div>
     <div class="pr-sec-hd">针对性练唱建议<span>按本次有效记录建议</span></div>
     <div id="prAdvice"></div>
@@ -1277,17 +1305,17 @@
 
 <div id="rankMask" hidden></div>
 <section id="rankDialog" aria-modal="true" role="dialog" aria-labelledby="rankTitle" hidden>
-  <div class="rank-head"><b id="rankTitle">本曲排行榜</b><button type="button" id="rankClose" class="x" aria-label="关闭排行榜">×</button></div>
+  <div class="rank-head"><b id="rankTitle">综合视唱榜</b><button type="button" id="rankClose" class="x" aria-label="关闭排行榜">×</button></div>
   <p>自由起调 · 原速独唱 · 近 30 天前 20 名</p>
   <button type="button" id="rankStart" disabled>开麦挑战本曲</button>
-  <p class="rank-desc">开启预备拍，退出循环和跟弹。请一遍唱完，暂停、跳转、变速或开伴奏会退出挑战。有效覆盖至少 80% 后可自愿提交。</p>
+  <p class="rank-desc">旋律 70 · 节奏 20 · 完整性 10。预备拍后原速看纯谱独唱，无伴奏和实时音准提示。暂停、跳转或变速会退出挑战。音高与独立起音均覆盖至少 80% 后可自愿提交。</p>
   <p class="rank-desc">开始时仅申请本曲临时凭证，结束后可选填昵称并同意上榜。每个浏览器每曲只保留最高分，清除 Cookie 后无法在本机撤回。</p>
   <div id="rankStatus" role="status"></div>
   <button id="rankRemove" type="button" hidden>撤回我的本曲成绩</button>
   <ol id="rankList"></ol>
 </section>
 <script>
-  window.SMF_VERSION = '20261213v23';
+  window.SMF_VERSION = '20261214v35';
   // Keep keyboard focus and shortcuts inside the active exercise.
   window.practiceDialog = (dlg, open) => {
     if (open) {
@@ -1311,7 +1339,7 @@
     rank.disabled = !window.RankBoard || !window.PitchMeter;
     if (rank.disabled) rank.textContent = '组件未加载，请刷新';
     if (!window.PitchMeter) {
-      for (const id of ['micBtn','mMicBtn']) {
+      for (const id of ['micBtn','mMicBtn','mockStart']) {
         const button = document.getElementById(id);
         button.disabled = false;
         button.textContent = '重载测音';
@@ -1321,15 +1349,16 @@
     }
   });
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=20261213v23').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=20261214v35').catch(() => {});
   }
 </script>
-<script src="audio.js?v=20261213v23"></script>
-<script src="player.js?v=20261213v23"></script>
-<script src="keyboard.js?v=20261213v23"></script>
-<script src="intonation.js?v=20261213v23"></script>
-<script src="ranking.js?v=20261213v23"></script>
-<script src="pitch.js?v=20261213v23"></script>
-<script src="quiz.js?v=20261213v23"></script>
+<script src="audio.js?v=20261214v35"></script>
+<script src="player.js?v=20261214v35"></script>
+<script src="keyboard.js?v=20261214v35"></script>
+<script src="intonation.js?v=20261214v35"></script>
+<script src="scoring.js?v=20261214v35"></script>
+<script src="ranking.js?v=20261214v35"></script>
+<script src="pitch.js?v=20261214v35"></script>
+<script src="quiz.js?v=20261214v35"></script>
 </body>
 </html>

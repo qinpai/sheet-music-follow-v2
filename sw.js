@@ -1,4 +1,4 @@
-const VERSION = '20261213v23';
+const VERSION = '20261214v35';
 const SAMPLE_VERSION = '20261211v16';
 const scope = new URL(self.registration.scope);
 const prefix = 'smf2-' + encodeURIComponent(scope.pathname) + '-';
@@ -8,7 +8,7 @@ const versioned = path => path + '?v=' + VERSION;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([
-    index, ...['audio.js', 'player.js', 'keyboard.js', 'intonation.js', 'ranking.js', 'pitch.js', 'quiz.js'].map(versioned),
+    index, ...['audio.js', 'player.js', 'keyboard.js', 'intonation.js', 'scoring.js', 'ranking.js', 'pitch.js', 'quiz.js'].map(versioned),
     ...['bravura-subset.otf','data/pieces.json','data/notes.json','data/keys.json'].map(versioned),
   ]).then(() => Promise.allSettled(['piano','jennifer'].map(voice =>
     cache.add('samples/' + voice + '.json?v=' + SAMPLE_VERSION)

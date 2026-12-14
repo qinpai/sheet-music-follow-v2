@@ -11,26 +11,6 @@
   const minFrames = 3;
 
   class Melody {
-    // Missing notes and broken intervals earn no points. The full scope
-    // stays in the denominator. Used unchanged by the browser and server.
-    static grade(cents, mode = 'relative') {
-      const credit = e => Math.min(1, Math.max(0, (100-Math.abs(e))/80));
-      let notes=0, pairs=0, valid=0;
-      cents.forEach((c,i) => {
-        if (c == null) return;
-        notes += credit(c);
-        valid++;
-        if (i && cents[i-1]!=null) {
-          const delta=c-cents[i-1];
-          pairs += credit(mode==='octave' ? inOctave(delta) : delta);
-        }
-      });
-      const n=cents.length;
-      const pitch=n ? (n===1 ? 100 : 80)*notes/n : 0;
-      const interval=n>1 ? 20*pairs/(n-1) : 0;
-      return {score:Math.round(pitch+interval),valid,pitch,interval};
-    }
-
     constructor(mode = 'relative') {
       this.mode = mode;
       this.offset = mode === 'relative' ? null : 0;

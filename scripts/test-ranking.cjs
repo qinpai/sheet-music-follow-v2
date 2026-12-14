@@ -3,19 +3,11 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const {makeServer}=require('../server/ranking.cjs');
-const Melody=require('../intonation.js');
-const complete=Array(42).fill(0);
-test('分数按整曲归一化，少唱、音程断点和大偏差均扣分',()=>{
-  assert.equal(Melody.grade(complete).score,100);
-  assert.equal(Melody.grade([0,null,0]).score,53);
-  assert.equal(Melody.grade([null,null]).score,0);
-  assert.equal(Melody.grade([0,100,0]).score,53);
-  assert.equal(Melody.grade([20,-20]).score,95);
-  assert.equal(Melody.grade([...complete.slice(0,19),...Array(23).fill(null)]).score,45);
-  assert.equal(Melody.grade([0,60]).score,70);
-  assert.equal(Melody.grade([0]).score,100);
-  assert.equal(Melody.grade([0,0,0,0,0,200,0,0,0,...Array(33).fill(null)]).score,18);
-});
+const Sight=require('../scoring.js');
+const scheme=Sight.version;
+const rows=require('../data/notes.json');
+const timingFor=id=>rows[id].map(n=>[n.s*1000,n.d*1000]);
+const complete=Array(42).fill(0),timing=timingFor(8);
 
 async function setup(t) {
   let now=1700000000000;
@@ -41,8 +33,8 @@ async function setup(t) {
       return data;
     }
     async function start(name='小音符'){
-      const {ticket}=await request('start',{piece:'08'});
-      return {piece:'08',ticket,name,consent:true,cents:complete};
+      const {ticket}=await request('start',{piece:'08',scheme});
+      return {piece:'08',ticket,name,consent:true,cents:complete,scheme,timing};
     }
     return {request,start,board:()=>request('board?piece=08')};
   }
@@ -102,9 +94,9 @@ test('撤回只影响同曲成绩和凭证，其他曲目的挑战仍能提交�
   const original=await c.start();
   advance(16000);
   await c.request('submit',original);
-  const {ticket,ttlMs}=await c.request('start',{piece:'19'});
+  const {ticket,ttlMs}=await c.request('start',{piece:'19',scheme});
   assert.equal(ttlMs,900000);
-  const other={...original,piece:'19',ticket,cents:Array(22).fill(0)};
+  const other={...original,piece:'19',ticket,cents:Array(22).fill(0),timing:timingFor(19)};
   advance(40000);
   await c.request('remove',{piece:'08'});
   assert.equal((await c.board()).mine,null);
@@ -124,9 +116,26 @@ test('低覆盖率和非整数偏差无法上榜，错误请求同样限频',asy
   for(const bad of ['0',false,0.2]) await c.request('submit',{...body,cents:complete.map(()=>bad)},400);
   await c.request('submit',body,429);
   advance(61000);
-  const result=await c.request('submit',{...body,cents:complete.map((x,i)=>i<34?x:null)});
-  assert.equal(result.score,81);
+  const result=await c.request('submit',{...body,cents:complete.map((x,i)=>i<34?x:null),timing:timing.map((x,i)=>i<34?x:null)});
+  assert.equal(result.score,79);
 });
+test('只接受综合成绩证据，拒绝旧格式、缺少起音、非法时间和重叠，服务器重算节奏',async t=>{
+  const {client,advance}=await setup(t),c=client();
+  await c.request('start',{piece:'08'},400);
+  const body=await c.start();
+  advance(16000);
+  const {timing:omit,scheme:old,...legacy}=body;
+  await c.request('submit',legacy,400);
+  for(const bad of [[],timing.map(()=>null),[[0,600],...timing.slice(1)],[[0,-1],...timing.slice(1)]])
+    await c.request('submit',{...body,timing:bad},400);
+  advance(61000);
+  const shortened=timing.map(([t,d])=>[t,Math.round(d*.2)]);
+  const result=await c.request('submit',{...body,timing:shortened});
+  assert.ok(result.score<100);
+  assert.equal(result.score,Sight.grade(complete,shortened,rows[8]).score);
+  assert.equal((await c.board()).scheme,scheme);
+});
+
 test('生产配置仅信任反代地址，设置安全 Cookie，关库再打开仍可查看和撤回',async t=>{
   const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'smf-store-'));
@@ -150,18 +159,26 @@ test('生产配置仅信任反代地址，设置安全 Cookie，关库再打开�
     for(const ext of ['','-wal','-shm']) if(fs.existsSync(file+ext)) fs.unlinkSync(file+ext);
     fs.rmdirSync(dir);
   });
+  const {DatabaseSync}=require('node:sqlite');
+  const legacy=new DatabaseSync(file);
+  legacy.exec('CREATE TABLE best(piece TEXT,owner TEXT,name TEXT,score INTEGER,saved INTEGER)');
+  legacy.prepare('INSERT INTO best VALUES(?,?,?,?,?)').run('08','legacy','持久化测试',100,now);
+  legacy.close();
   await start();
   const headers={origin,'Content-Type':'application/json','X-Practice':'1'};
   const post=(route,body)=>fetch(base+route,{method:'POST',headers,body:JSON.stringify(body)});
-  assert.equal((await post('start',{piece:'08'})).status,400);
+  assert.equal((await post('start',{piece:'08',scheme})).status,400);
   headers['X-Real-IP']='192.0.2.50';
-  const r=await post('start',{piece:'08'});
+  const empty=await (await fetch(base+'board?piece=08',{headers})).json();
+  assert.deepEqual(empty.rows,[]);
+  assert.equal(empty.count,0);
+  const r=await post('start',{piece:'08',scheme});
   assert.equal(r.status,200);
   const cookie=r.headers.get('set-cookie');
   assert.match(cookie,/^__Host-smf_rank=.*HttpOnly.*SameSite=Strict.*Secure/);
   headers.Cookie=cookie.split(';')[0];
   now+=16000;
-  const body={piece:'08',ticket:(await r.json()).ticket,cents:complete,consent:true,name:'持久化测试'};
+  const body={piece:'08',ticket:(await r.json()).ticket,cents:complete,scheme,timing,consent:true,name:'持久化测试'};
   const results=await Promise.all([post('submit',body),post('submit',body)]);
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
   await stop();
@@ -170,6 +187,13 @@ test('生产配置仅信任反代地址，设置安全 Cookie，关库再打开�
   assert.deepEqual((await getBoard()).mine,{score:100,rank:1});
   assert.equal((await post('remove',{piece:'08'})).status,200);
   assert.equal((await getBoard()).count,0);
+  const db=new DatabaseSync(file);
+  const count=()=>db.prepare('SELECT COUNT(*) AS n FROM best').get().n;
+  assert.equal(count(),1);
+  now+=30*86400000;
+  await stop();await start();
+  assert.equal(count(),0);
+  db.close();
 });
 
 test('独立浏览器共享同一网络的提交配额',async t=>{
