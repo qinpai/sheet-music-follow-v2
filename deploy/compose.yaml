@@ -1,0 +1,27 @@
+name: smf-practice
+services:
+  music:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      SMF_ORIGIN: ${SMF_ORIGIN:?Missing site origin}
+    ports:
+      - "127.0.0.1:${SMF_PORT:-8787}:8787"
+    volumes:
+      - scores:/home/node/rankdata
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/rank/board?piece=08',{headers:{'X-Real-IP':'127.0.0.1'}}).then(async r=>{if(!r.ok||!Array.isArray((await r.json()).rows))process.exit(1)})"]
+      interval: 20s
+      start_period: 8s
+      timeout: 5s
+      retries: 3
+volumes:
+  scores:
+    name: smf-practice-scores

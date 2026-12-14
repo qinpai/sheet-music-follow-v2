@@ -1,6 +1,10 @@
 # 唱名人声采样随仓库发布（GPL-3.0），来源见 THIRD-PARTY-NOTICES.md
 # 源文件可用 scripts/fetch-solfege-samples.ps1 重新获取
 
+# 本地重建的散装音频，发布包为 samples/*.json
+samples/*/*.wav
+samples/*/*.mp3
+
 # 系统与工具
 .DS_Store
 Thumbs.db
@@ -8,3 +12,8 @@ __pycache__/
 *.pyc
 node_modules/
 *.log
+*.sqlite
+*.sqlite-*
+*.sqlite.key
+deploy/.env
+deploy/site.inc

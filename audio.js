@@ -83,8 +83,30 @@ const PracticeAudio = (() => {
     const src = ctx.createBufferSource(), g = ctx.createGain();
     const sampleEnd = start + (buffer.duration - offset) / rate;
     const naturalEnd = vocal && end > sampleEnd;
-    src.buffer = buffer;
-    end = Math.max(start + .025, Math.min(end, sampleEnd));
+    const loop = naturalEnd && findLoop(buffer, meta);
+    if (loop) {
+      // Crossfade the stable vowel into the samples immediately before the loop starts.
+      if (!meta.sustain) {
+        const hz = buffer.sampleRate;
+        const copy = ctx.createBuffer(buffer.numberOfChannels, buffer.length, hz);
+        const a = Math.round(loop.start*hz), b = Math.round(loop.end*hz);
+        const fade = Math.min(a, Math.round(.04*hz));
+        for (let ch=0; ch<buffer.numberOfChannels; ch++) {
+          const pcm = copy.getChannelData(ch);
+          pcm.set(buffer.getChannelData(ch));
+          for (let i=0; i<fade; i++) {
+            const t = (1-Math.cos(Math.PI*i/(fade-1)))/2;
+            pcm[b-fade+i] = (1-t)*pcm[b-fade+i]+t*pcm[a-fade+i];
+          }
+        }
+        meta.sustain = copy;
+      }
+      src.loop = true;
+      src.loopStart = loop.start;
+      src.loopEnd = loop.end;
+    }
+    src.buffer = loop ? meta.sustain : buffer;
+    end = Math.max(start + .025, loop ? end : Math.min(end, sampleEnd));
     src.playbackRate.value = rate;
     const gain = level * (vocal ? meta.gain : 1);
     const attack = Math.max(.003, Math.min(vocal ? .024 : .006, (end-start)/3));

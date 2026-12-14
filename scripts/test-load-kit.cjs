@@ -11,7 +11,7 @@ const player = new vm.Script(
   { filename: 'player.js' },
 );
 
-const urlFor = voice => 'samples/' + voice + '.json?v=20261211v7';
+const urlFor = voice => 'samples/' + voice + '.json?v=20261211v16';
 
 function setup(respond, beforeDecode) {
   const requests = [];

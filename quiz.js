@@ -119,12 +119,38 @@
     if (window.SMF?.note) return window.SMF.note(midi, dur).catch(() => {});
   }
 
-  function playEarPrompt() {
-    if (!Q.current) return;
-    playNote(60, 0.45);
-    setTimeout(() => {
-      if (Q.open && Q.current && Q.mode === 'ear') playNote(Q.current.midi, 0.95);
-    }, 460);
+  function cancelQuestion() {
+    clearTimeout(Q.nextId);
+    cancelAnimationFrame(Q.promptFrame);
+    Q.current = null;
+    Q.locked = true;
+    window.SMF?.stopPreviews();
+  }
+
+  async function playEarPrompt() {
+    const question = Q.current;
+    if (!question || Q.mode !== 'ear' || question.answered) return;
+    Q.locked = true;
+    const token = question.token = Symbol();
+    $('#quizFb').textContent = '先听主音 do，再听题音…';
+    let result;
+    try { result = await window.SMF.earPrompt(question.midi); } catch {}
+    if (question !== Q.current || token !== question.token) return;
+    if (!result) {
+      $('#quizFb').textContent = '题音加载失败，请点「重听本题」重试';
+      return;
+    }
+    function ready() {
+      if (question !== Q.current || token !== question.token) return;
+      if (result.ctx.currentTime < result.at) {
+        Q.promptFrame = requestAnimationFrame(ready);
+        return;
+      }
+      question.shownAt = performance.now();
+      Q.locked = false;
+      $('#quizFb').textContent = '请选择第二个音的唱名';
+    }
+    ready();
   }
 
   function syncTopStats() {
@@ -140,7 +166,7 @@
   function finishRound() {
     clearInterval(Q.timerId); Q.timerId = 0;
     clearTimeout(Q.nextId); Q.nextId = 0;
-    Q.locked = true;
+    cancelQuestion();
     const sum = $('#quizSummary'), body = $('#quizBody');
     if (body) body.hidden = true;
     if (!sum) return;
@@ -149,6 +175,11 @@
     const avg = Q.times.length ? (Q.times.reduce((a, b) => a + b, 0) / Q.times.length / 1000).toFixed(2) : '—';
     const weak = [...Q.wrongCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
       .map(([m]) => solByPc(((m % 12) + 12) % 12) + '(' + midiLabel(m) + ')').join('、');
+    if (!Q.count) {
+      $('#quizStatLine').textContent = '本轮未作答 · 暂无结果';
+      $('#quizWeakLine').textContent = '准备好后再来一轮';
+      return;
+    }
     $('#quizStatLine').textContent = '完成 ' + Q.count + ' 题 · 正确率 ' + acc + '% · 最高连对 ' + Q.bestStreak + ' · 平均反应 ' + avg + ' 秒';
     $('#quizWeakLine').textContent = weak ? ('易错音重点复盘：' + weak) : '全部稳稳命中，考前状态很棒！';
   }
@@ -178,7 +209,10 @@
 
   function answer(pc) {
     if (!Q.open || Q.locked || !Q.current) return;
+    if (Q.sprint==='timed' && performance.now()>=Q.deadline) { finishRound(); return; }
     Q.locked = true;
+    Q.current.answered = true;
+    window.SMF?.stopPreviews();
     const elapsed = performance.now() - Q.current.shownAt;
     Q.times.push(elapsed);
     Q.count++;
@@ -208,6 +242,7 @@
   function startRound() {
     clearInterval(Q.timerId); Q.timerId = 0;
     clearTimeout(Q.nextId); Q.nextId = 0;
+    cancelQuestion();
     buildPool();
     Q.count = 0; Q.correct = 0; Q.streak = 0; Q.bestStreak = 0;
     Q.times = []; Q.wrongCounts.clear();
@@ -218,11 +253,12 @@
     document.querySelectorAll('#quizModes button').forEach(b => b.classList.toggle('on', b.dataset.qmode === Q.mode));
     document.querySelectorAll('#quizSprints button').forEach(b => b.classList.toggle('on', b.dataset.qsprint === Q.sprint));
     if (Q.sprint === 'timed') {
+      const deadline = Q.deadline = performance.now() + 60000;
       Q.timerId = setInterval(() => {
-        Q.remainSec--;
+        Q.remainSec = Math.max(0,Math.ceil((deadline-performance.now())/1000));
         syncTopStats();
         if (Q.remainSec <= 0) finishRound();
-      }, 1000);
+      }, 200);
     }
     nextQuestion();
   }
@@ -230,19 +266,22 @@
   function openModal() {
     const mask = $('#quizMask'), dlg = $('#quizDialog');
     if (!dlg) return;
+    window.SMF?.prepareQuiz();
     Q.open = true;
     if (mask) mask.classList.add('open');
     dlg.classList.add('open');
+    window.practiceDialog(dlg,true);
     startRound();
   }
 
   function closeModal() {
     Q.open = false;
+    cancelQuestion();
     clearInterval(Q.timerId); Q.timerId = 0;
     clearTimeout(Q.nextId); Q.nextId = 0;
     const mask = $('#quizMask'), dlg = $('#quizDialog');
     if (mask) mask.classList.remove('open');
-    if (dlg) dlg.classList.remove('open');
+    if (dlg) { dlg.classList.remove('open'); window.practiceDialog(dlg,false); }
   }
 
   function init() {
@@ -262,8 +301,8 @@
     if ($('#quizClose')) $('#quizClose').addEventListener('click', closeModal);
     if ($('#quizMask')) $('#quizMask').addEventListener('click', closeModal);
     if ($('#quizAgain')) $('#quizAgain').addEventListener('click', startRound);
-    if ($('#quizRefDo')) $('#quizRefDo').addEventListener('click', () => playNote(60, 0.7));
-    if ($('#quizReplay')) $('#quizReplay').addEventListener('click', () => { if (Q.current) playNote(Q.current.midi, 0.9); });
+    if ($('#quizRefDo')) $('#quizRefDo').addEventListener('click', () => { if (!Q.locked) playNote(60, 0.7); });
+    if ($('#quizReplay')) $('#quizReplay').addEventListener('click', () => { if (Q.current) playEarPrompt(); });
     document.querySelectorAll('#quizModes button').forEach(b => b.addEventListener('click', () => {
       Q.mode = b.dataset.qmode;
       startRound();
@@ -274,12 +313,12 @@
     }));
     window.addEventListener('keydown', e => {
       if (!Q.open) return;
-      if (e.code === 'Escape') { e.preventDefault(); closeModal(); return; }
-      if (e.code === 'Space' && Q.mode === 'ear') { e.preventDefault(); if (Q.current) playNote(Q.current.midi, 0.9); return; }
+      if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeModal(); return; }
+      if (e.code === 'Space' && Q.mode === 'ear' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (Q.current) playEarPrompt(); return; }
       const digit = e.key >= '1' && e.key <= '7' ? Number(e.key) - 1 : -1;
       if (digit >= 0 && SOL_LIST[digit]) {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         answer(SOL_LIST[digit].pc);
       }
     }, true);

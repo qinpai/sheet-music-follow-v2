@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>五线谱跟弹 · 考曲复习</title>
 <style>
   @font-face{
-    font-family:'Bravura';
-    src:url('bravura-subset.otf') format('opentype');
+    font-family:'StudyScore';
+    src:url('bravura-subset.otf?v=20261213v23') format('opentype');
     font-display:swap;
   }
   :root{
@@ -84,7 +84,8 @@
   #waitBar #waitHintBtn[aria-pressed="true"]{background:var(--ok); border-color:var(--ok); color:#fff}
 
   /* 麦克风音准表盘 */
-  #pitchBar{background:var(--paper); border:1px solid var(--edge); flex-direction:column; align-items:stretch; gap:6px}
+  #pitchBar{background:var(--paper); border:1px solid var(--edge); flex-direction:column; flex-wrap:nowrap; align-items:stretch; gap:6px}
+  #pitchBar>*{flex:none;min-width:0}
   .pitch-top{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
   #pitchSung{font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--ink)}
   #pitchTarget{font-size:12px; color:var(--dim)}
@@ -94,7 +95,10 @@
   }
   #pitchState[data-state="ok"]{background:rgba(67,102,76,.16); color:var(--ok)}
   #pitchState[data-state="low"],#pitchState[data-state="high"]{background:rgba(180,71,47,.15); color:var(--stamp)}
-  #pitchOct[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:#fff}
+  #pitchMode{background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:4px;font:inherit;min-width:0}
+  #pitchRefBtn[hidden]{display:none}
+  #prIntervals{font-size:13px;margin:4px 0;color:var(--ink)}
+  #prIntervals:empty{display:none}
   #pitchDev{
     font:11px/1.2 inherit; max-width:150px; height:26px; background:var(--page); color:var(--ink);
     border:1px solid var(--edge); border-radius:999px; padding:0 8px; cursor:pointer;
@@ -110,7 +114,7 @@
     position:relative; flex:1 1 auto; height:10px; border-radius:999px; background:#ede4d1; overflow:visible;
   }
   .pitch-ok-zone{
-    position:absolute; left:16.7%; width:66.6%; top:0; bottom:0; border-radius:999px;
+    position:absolute; left:10%; width:80%; top:0; bottom:0; border-radius:999px;
     background:rgba(67,102,76,.18);
   }
   .pitch-center{
@@ -280,7 +284,7 @@
   #moreBtn.on,#syncbtn.on{background:var(--ink); color:#fff; border-color:var(--ink)}
   .more-wrap{position:relative; margin-left:auto; display:inline-flex}
   #moreMenu{
-    position:absolute; right:0; bottom:calc(100% + 8px); z-index:60; width:284px;
+    position:absolute; right:0; bottom:calc(100% + 8px); z-index:60; width:min(284px,94vw);max-height:calc(var(--vvh) - 88px);overflow-y:auto;
     background:var(--paper); border:1px solid var(--edge); border-radius:14px;
     box-shadow:0 12px 32px rgba(43,43,43,.20); padding:12px; display:flex; flex-direction:column; gap:10px;
   }
@@ -476,14 +480,14 @@
   .bar-thick{stroke:#3a3a3a; stroke-width:3.4}
   .head{fill:#111}
   .head.hollow{fill:var(--paper); stroke:#111; stroke-width:1.9}
-  .head.whole{font:52px Bravura; text-anchor:middle}
+  .head.whole{font:52px StudyScore; text-anchor:middle}
   .whole-mask{fill:var(--paper); pointer-events:none}
   .stem{stroke:#111; stroke-width:1.5; stroke-linecap:round}
   .beam{stroke:#111; stroke-width:5; stroke-linecap:butt}
-  .flag{font:52px Bravura; fill:#111}
+  .flag{font:52px StudyScore; fill:#111}
   .dot{fill:#111}
-  .clef{font-family:'Bravura',serif; font-size:52px; fill:#222}
-  .acc,.rest,.meter{font:52px Bravura; fill:var(--ink)}
+  .clef{font-family:'StudyScore',serif; font-size:52px; fill:#222}
+  .acc,.rest,.meter{font:52px StudyScore; fill:var(--ink)}
   .rest{fill:#555; text-anchor:middle}
   .lyr{font:500 15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; fill:#524a3f; text-anchor:middle; user-select:none}
   .od{fill:#222}
@@ -506,6 +510,12 @@
   [data-mask="exam"] :is(.lyr,.od),#score[data-mask="reveal"] .future:not(.peek){opacity:0}
 
   /* ==================== 独立移动端 UI（由 JS 自动检测屏幕尺寸启用 body.ui-mobile） ==================== */
+  .booting #progbar,.booting #keys{display:none}
+  #loadStatus{display:none}
+  .booting #loadStatus{display:flex;position:fixed;z-index:10;left:50%;top:47%;transform:translate(-50%,-50%);background:var(--paper);border-radius:12px;padding:12px 18px;color:var(--ink);font-size:14px;align-items:center;gap:8px;white-space:nowrap}
+  #loadRetry{padding:6px 12px;border-radius:8px;background:var(--ok);border:0;color:white}
+  .booting header,.booting footer,.booting #mDock,.booting #mTopBar{pointer-events:none}
+  #layoutChoice{font-size:14px;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:36px;padding:5px}
   #mTopBar,#mDock,#mPieceSheet,#mSpeedSheet,#mSheetMask{display:none}
 
   body.ui-mobile header,body.ui-mobile footer{display:none !important}
@@ -725,9 +735,214 @@
   body.ui-mobile[data-orient="landscape"] .m-tab{height:36px; flex-direction:row; gap:4px}
   body.ui-mobile[data-orient="landscape"] .m-tab b{font-size:12px}
   body.ui-mobile[data-orient="landscape"] .m-tab span{font-size:10.5px}
+  #notice{padding:6px 12px;background:#fff2d7;color:#842e1b;font-size:13px}
+  #prCoverage{font-size:14px;font-weight:600;line-height:1.6;margin:6px 0}
+  .practice-note{font-size:12px;line-height:1.5;color:#665740;margin:0 0 12px}
+  #mMixRow[hidden]{display:none!important}
+  :focus-visible{outline:3px solid #235f95;outline-offset:2px}
+  #progRail:focus-visible{outline-offset:5px}
+  #score [data-i].note-hit{fill:transparent;stroke:none;pointer-events:all}
+  .bar-head:focus-visible .bar-flag-hit{stroke:var(--stamp);stroke-width:2}
+  #score[data-mask="exam"] :is(.lyr,.od){visibility:hidden}
+  body.ui-mobile #stage.sheet{min-height:110px}
+  body.ui-mobile{overflow-y:auto}
+  body.ui-mobile #pitchBar{max-height:26vh;overflow-y:auto}
+  body.ui-mobile[data-orient="landscape"] #keys .kbc{display:none}
+  body.ui-mobile[data-orient="landscape"] #keys{padding-block:2px}
+  body.ui-mobile[data-orient="landscape"] #keys .kb{height:clamp(46px,17dvh,76px)}
+  body.ui-mobile[data-orient="landscape"] #pitchBar{max-height:44px;padding:3px 6px}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .pitch-top{flex-wrap:nowrap;min-height:30px}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .eacts{overflow-x:auto}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .eacts>*{flex:none}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .eacts{width:auto;display:flex;flex-wrap:nowrap}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .pitch-gauge-wrap{display:none}
+  body.ui-mobile[data-orient="landscape"] #pitchDev{max-width:120px}
+  body.ui-mobile[data-orient="landscape"] #waitBar,
+  body.ui-mobile[data-orient="landscape"] #examBar{padding:3px 6px;flex-wrap:nowrap}
+  body.ui-mobile[data-orient="landscape"] #waitBar .eacts,
+  body.ui-mobile[data-orient="landscape"] #examBar .eacts{width:auto;display:flex;flex-wrap:nowrap}
+  body.ui-mobile[data-orient="landscape"] #waitFb{display:none}
+  body.ui-mobile[data-orient="landscape"] #waitInfo,
+  body.ui-mobile[data-orient="landscape"] #examInfo{min-width:0;overflow:auto;white-space:nowrap}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  #rankOpen,#rankDialog button,.grade-panel button{border:1px solid var(--edge);color:var(--ink);background:var(--paper);font-weight:600}
+  #pitchBar #pitchGuide[aria-pressed=true],#rankDialog #rankStart,.grade-panel #rankSend{background:var(--ok);color:white;border-color:var(--ok)}
+  #pitchGuide:disabled,#rankDialog button:disabled,#rankSend:disabled{opacity:.55;cursor:default}
+  #pitchHint:empty{display:none}
+  #pitchHint{color:var(--dim);font-size:11px}
+  #pitchBar .pitch-foot{gap:3px}
+  #rankMask{position:fixed;inset:0;background:#251e184d;z-index:68}
+  #rankDialog,#prDialog{user-select:text;-webkit-user-select:text;max-height:calc(var(--vvh,100vh) - 24px - var(--sat) - var(--sab));top:calc(50% + (var(--sat) - var(--sab))/2)}
+  #rankDialog{position:fixed;left:50%;transform:translate(-50%,-50%);z-index:69;width:min(432px,calc(100vw - 24px));padding:16px;background:var(--paper);border-radius:16px;border:1px solid var(--edge);box-shadow:0 18px 46px #2b2b2b36;overflow:auto;overscroll-behavior:contain;font-size:14px;line-height:1.6}
+  #rankDialog p,#rankEligibility{margin:6px 0}
+  #rankDialog .rank-desc,#rankEligibility{font-size:12px;color:var(--dim)}
+  .rank-head,.grade-line,#rankList li{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .rank-head{font-size:17px}
+  .grade-panel{background:rgba(67,102,76,.06);border:1px solid rgba(67,102,76,.22);padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.6}
+  .grade-panel summary{cursor:pointer;color:var(--ok);width:fit-content}
+  #prScore{font:700 36px/1.2 Georgia,serif;color:var(--ok)}
+  #rankForm{border-top:1px solid var(--edge);padding-top:8px}
+  #rankName{user-select:text;-webkit-user-select:text;display:block;width:100%;min-height:42px;font-size:16px;border-radius:8px;border:1px solid var(--edge);padding:6px 10px;background:var(--paper);color:var(--ink);margin:5px 0}
+  .consent{display:block;padding:6px 0;cursor:pointer}
+  #rankName[aria-invalid=true]{border-color:var(--stamp)}
+  #rankConsent{width:18px;height:18px;vertical-align:middle;accent-color:var(--ok);margin:0 6px 2px 0}
+  #rankOpen,#rankDialog button,.grade-panel button{min-height:38px;border-radius:10px;font-size:13px;padding:6px 12px;cursor:pointer}
+  #rankClose{font-size:22px!important;background:transparent;border:none}
+  #rankStart,#rankSend{width:100%;min-height:42px}
+  #rankList{list-style:none;margin:8px 0;padding:0}
+  #rankList li{padding:8px 4px;border-top:1px solid var(--edge)}
+  #rankList span{flex:1;overflow-wrap:anywhere}
+  #rankList strong,#rankStatus,#rankResult{color:var(--ok)}
+  #rankList li.mine{background:rgba(67,102,76,.09)}
+  #rankStatus,#rankResult{overflow-wrap:anywhere;margin-top:4px}
+  #rankRemove{margin:6px 0}
+  #prDialog .pr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #prDialog .pr-kpi-ring{grid-column:1/-1;justify-content:center}
+  @media (min-width:540px){
+    #prDialog .pr-kpis{grid-template-columns:1.15fr 1fr 1fr}
+    #prDialog .pr-kpi-ring{grid-column:auto}
+  }
+  body.ui-mobile #pitchBar .eacts{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr)}
+  body.ui-mobile #pitchBar .eacts button,body.ui-mobile #pitchMode{min-height:34px;width:100%}
+  body.ui-mobile #pitchMode{font-size:12px;padding:2px}
+  body.ui-mobile #pitchBar #pitchRefBtn{order:2;grid-column:1/-1}
+  body.ui-mobile #pitchBar #pitchDev{grid-column:1/-1}
+  body.ui-mobile #pitchBar{max-height:max(158px,26vh)}
+  body.ui-mobile[data-orient="landscape"] #pitchBar{max-height:44px}
+  body.ui-mobile[data-orient="landscape"] #pitchBar #pitchDev{max-width:80px}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .eacts{max-width:70%;display:flex}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .eacts button,body.ui-mobile[data-orient="landscape"] #pitchMode{min-height:30px;width:auto}
+  body.ui-mobile[data-orient="landscape"] #pitchBar .pitch-foot{order:1}
+  body.ui-mobile[data-orient="landscape"] #pitchErr[data-kind="no-signal"]{display:none}
+  body.ui-mobile[data-orient="landscape"] #pitchBar.has-error{max-height:94px}
+  @media (max-width:680px){
+    body.ui-mobile[data-orient="landscape"] #pitchBar .pitch-lvl{display:none}
+    body.ui-mobile[data-orient="landscape"] #pitchBar #pitchDev{max-width:55px}
+  }
+  body.ui-mobile[data-orient="landscape"] #pitchHint,body.ui-mobile[data-orient="landscape"] #pitchReport{display:none}
+  @media (max-height:660px) {
+    body.ui-mobile #keys .kbc{display:none}
+    body.ui-mobile #pitchErr[data-kind="no-signal"]{display:none}
+    body.ui-mobile #pitchBar .pitch-foot{gap:2px}
+    body.ui-mobile #pitchBar #pitchDev{height:24px}
+    body.ui-mobile #pitchBar:not(.has-error) #pitchHint{display:none}
+    body.ui-mobile #pitchBar #pitchFlagWeak{display:none}
+  }
+  @media (max-width:360px) {
+    body.ui-mobile #waitBar .eacts{grid-template-columns:1.2fr 1fr 1fr 1fr}
+    body.ui-mobile #waitBar .eacts button{padding-inline:1px}
+    body.ui-mobile #pitchBar #pitchMode{font-size:11px}
+    body.ui-mobile #pitchBar .pitch-lvl{display:none}
+  }
+  @media (max-height:360px) {
+    body.ui-mobile[data-orient="landscape"] #stage.sheet{min-height:0}
+  }
+  @media(max-height:300px) {
+    body.ui-mobile[data-orient="landscape"]:has(#keys:not(.folded)) #mProgSlot{display:none}
+  }
+  @media(max-width:480px) {
+    body.ui-mobile[data-orient="landscape"] #pitchBar{max-height:82px}
+    body.ui-mobile[data-orient="landscape"] #pitchBar .pitch-top{flex-wrap:wrap}
+    body.ui-mobile[data-orient="landscape"] #pitchBar .eacts{width:100%;max-width:100%;gap:3px}
+    body.ui-mobile[data-orient="landscape"] #pitchBar .eacts button{padding-inline:2px}
+    body.ui-mobile[data-orient="landscape"] #pitchBar #pitchDev{max-width:42px}
+    body.ui-mobile[data-orient="landscape"] #pitchBar #pitchMode{font-size:11px}
+  }
+  #restoreAuto{display:none}
+  @media(max-width:767px),(max-height:580px) {
+    body[data-layout="desktop"] #restoreAuto{
+      display:block;position:fixed;z-index:15;top:calc(6px + var(--sat));right:calc(8px + var(--sar));
+      background:var(--ink);color:white;border:0;border-radius:10px;padding:10px 12px;font-size:14px
+    }
+  }
+  #micBtn:disabled,#mMicBtn:disabled,#rankOpen:disabled{opacity:.55;cursor:wait}
+  body.ui-mobile #pitchBar.rank-notice:not(.has-error) #pitchHint{display:block;font-weight:600;color:var(--stamp)}
+  body.ui-mobile #pitchBar.rank-notice .pitch-foot{order:-1}
+  body.ui-mobile[data-orient="landscape"] #pitchBar.rank-notice{max-height:68px}
+  @media(max-width:480px) {
+    body.ui-mobile[data-orient="landscape"] #pitchBar.rank-notice{max-height:104px}
+  }
 </style>
 </head>
-<body>
+<body class="booting">
+<script>
+  // Select the shell before parsing any visible controls. No data/network dependency.
+  window.SMFLayout = (() => {
+    const valid = value => ['auto','mobile','desktop'].includes(value);
+    const override = new URL(location.href).searchParams.get('ui');
+    let mode='auto';
+    try { mode=localStorage.getItem('smf2.layout'); } catch {}
+    if (valid(override)) mode=override;
+    if (!valid(mode)) mode='auto';
+    const coarse=window.matchMedia?.('(any-pointer: coarse)');
+    const root=document.documentElement, body=document.body;
+    let frame=0, last='', subscriber;
+    function update(force=false) {
+      const vv=window.visualViewport;
+      // Pinch zoom and the on-screen keyboard must not change the UI mode.
+      const vw=root.clientWidth || window.innerWidth || screen.width;
+      const height=window.innerHeight || root.clientHeight || screen.height;
+      const vh=Math.round(vv?.height && Math.abs(vv.scale-1)<.02 ? vv.height : height);
+      const touch=navigator.maxTouchPoints>0 || coarse?.matches;
+      const mobileUA=navigator.userAgentData?.mobile || /iPhone|iPod|Android.+Mobile|Windows Phone/i.test(navigator.userAgent);
+      const shortSide=Math.min(screen.width,screen.height);
+      const auto=vw<768 || (touch && vw<=1024) ||
+        ((mobileUA || (touch && shortSide>0 && shortSide<=600)) && vw<=1280);
+      const isMobile=mode==='auto' ? !!auto : mode==='mobile';
+      const orient=vw>height && height<=580 ? 'landscape':'portrait';
+      const tier=vw<=360 || height<=640 ? 'xs' : vw>=400 ? 'lg':'sm';
+      const key=[vw,vh,isMobile,orient,tier,mode].join('/');
+      if (!force && key===last && body.classList.contains('ui-mobile')===isMobile) return;
+      last=key;
+      root.style.setProperty('--vvh',vh+'px');
+      body.classList.toggle('ui-mobile',isMobile);
+      body.dataset.phone=tier;
+      body.dataset.orient=orient;
+      body.dataset.layout=mode;
+      subscriber?.({vw,vh,isMobile});
+    }
+    const queue=()=>{
+      if (!frame) frame=requestAnimationFrame(()=>{frame=0; update();});
+    };
+    function settle(){
+      // A restored page can resume before animation frames start running again.
+      update();
+      queue();
+      setTimeout(queue,180);
+      setTimeout(queue,650);
+    }
+    update();
+    window.addEventListener('resize',queue);
+    window.visualViewport?.addEventListener?.('resize',queue);
+    window.addEventListener('orientationchange',settle);
+    window.addEventListener('pageshow',settle);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden) settle();});
+    if(coarse?.addEventListener) coarse.addEventListener('change',queue);
+    else coarse?.addListener?.(queue);
+    if(window.ResizeObserver) new ResizeObserver(queue).observe(root);
+    return {
+      subscribe(fn){ subscriber=fn; update(true); },
+      choose(value){
+        if (!valid(value)) return;
+        mode=value;
+        try {localStorage.setItem('smf2.layout',value);} catch {}
+        const url=new URL(location.href);
+        if(url.searchParams.has('ui')){
+          url.searchParams.delete('ui');
+          history.replaceState(null,'',url);
+        }
+        update(true);
+      }
+    };
+  })();
+</script>
+<button id="restoreAuto" type="button">恢复自动布局</button>
+<div id="loadStatus" role="status"><span>正在载入曲谱…</span><button id="loadRetry" type="button" hidden>重试</button></div>
+<script>
+  const retryLoad = document.getElementById('loadRetry');
+  retryLoad.onclick = () => location.reload();
+  setTimeout(() => { if (document.body.classList.contains('booting')) retryLoad.hidden=false; }, 6000);
+</script>
 <div id="mTopBar" aria-label="移动端顶栏">
   <button id="mPieceBtn" type="button" aria-haspopup="dialog"><span id="mPieceText">加载中…</span><span class="m-chev">▾</span></button>
   <div class="m-top-acts">
@@ -759,10 +974,11 @@
   </div>
 </header>
 
+<div id="notice" role="status" hidden></div>
 <div id="examBar" hidden>
   <span id="examInfo"></span>
   <div class="eacts">
-    <button id="examPlay" type="button">开始视唱</button>
+    <button id="examPlay" type="button">独立视唱</button>
     <button id="examPeek" type="button">核对唱名</button>
     <button id="examNext" type="button">换一题</button>
     <button id="examExit" type="button">退出抽考</button>
@@ -777,7 +993,7 @@
 </div>
 
 <div id="waitBar" hidden>
-  <span id="waitInfo">跟弹等待</span>
+  <span aria-live="polite" id="waitInfo">跟弹等待</span>
   <span id="waitFb"></span>
   <div class="eacts">
     <button id="waitHintBtn" type="button" aria-pressed="true">琴键提示：开</button>
@@ -796,8 +1012,13 @@
     <button id="pitchClose" type="button">关闭</button>
     <div class="eacts">
       <select id="pitchDev" aria-label="选择麦克风设备" hidden></select>
-      <button id="pitchRefBtn" type="button" title="播放当前目标基准音（自由校音时播主音 do）">听基准音</button>
-      <button id="pitchOct" type="button" aria-pressed="true" title="忽略八度差异，适配男女声音域">忽略八度：开</button>
+      <select id="pitchMode" aria-label="音高判断方式，切换后重新计分">
+        <option value="relative" selected>自由起调</option>
+        <option value="octave">原调·忽略八度</option>
+        <option value="strict">原调·严格八度</option>
+      </select>
+      <button id="pitchGuide" type="button" aria-pressed="false">唱名伴奏 · 关</button>
+      <button id="pitchRefBtn" type="button" hidden title="播放当前目标音，未定位时播放主音">听基准音</button>
       <button id="pitchReportBtn" type="button">音准报告</button>
     </div>
   </div>
@@ -811,9 +1032,10 @@
     <span>+75¢</span>
   </div>
   <div class="pitch-foot">
+    <span id="pitchHint" role="status"></span>
     <span id="pitchErr" hidden></span>
     <button id="pitchRetry" type="button" hidden>重试</button>
-    <span id="pitchReport"></span>
+    <span id="pitchReport" role="status"></span>
     <button id="pitchFlagWeak" type="button" hidden>一键标为易错</button>
   </div>
 </div>
@@ -821,7 +1043,7 @@
 <div id="progbar" aria-label="小节进度">
   <span id="progMeta">第 1 / 1 小节</span>
   <div id="progTrack" title="点击或拖动进度条跳转小节">
-    <div id="progRail">
+    <div id="progRail" role="slider" tabindex="0" aria-label="播放位置" aria-valuemin="0">
       <div id="progLoop" hidden></div>
       <div id="progFill"></div>
       <div id="progTicks"></div>
@@ -873,13 +1095,17 @@
       <button id="loop" type="button" title="框选 A-B 小节区间循环练习">循环</button>
       <button id="faster" type="button" aria-pressed="false" hidden title="循环区间每完整练完一遍自动 +5 BPM">渐进 +5</button>
       <button id="waitBtn" type="button" aria-pressed="false" title="走到每个音符自动暂停，弹对键或唱准音才推进">跟弹</button>
-      <button id="micBtn" type="button" aria-pressed="false" title="本地麦克风实时音准指针与可视化报告">测音准</button>
+      <button id="micBtn" disabled type="button" aria-pressed="false" title="默认自由起调，用唱名唱出相对旋律。仅本机测音高，不识别发音">测音准</button>
       <button id="metro" type="button" aria-pressed="false">节拍器</button>
     </div>
     <span class="more-wrap" id="moreWrap">
       <button id="moreBtn" type="button" aria-expanded="false">⚙ 设置</button>
       <div id="moreMenu" hidden>
         <div class="m-hd"><b>练习功能与设置</b><button class="x" id="moreClose" type="button" aria-label="关闭">×</button></div>
+        <div class="m-item"><label for="layoutChoice"><b>界面布局</b></label>
+          <select id="layoutChoice"><option value="auto">自动识别</option><option value="mobile">手机布局</option><option value="desktop">电脑布局</option></select>
+        </div>
+        <div class="m-item"><b>本曲音准榜</b><button type="button" id="rankOpen" disabled>排行榜与挑战</button></div>
         <div class="m-mobile-sec">
           <div class="m-grid-2" id="mModeSlot"></div>
           <div id="mVoiceSlot"></div>
@@ -889,11 +1115,16 @@
           <div class="m-item"><b>节拍器</b><span class="m-slot" id="mMetroSlot"></span></div>
         </div>
         <div class="m-item">
+          <label for="volume"><b>总音量</b></label>
+          <input id="volume" type="range" min="0" max="100" step="1" value="90">
+          <output id="volumeText" for="volume">90%</output>
+        </div>
+        <div class="m-item">
           <b>谱面缩放</b>
           <span class="m-zoom"><input id="zoom" type="range" min="0.3" max="1.6" step="0.02" value="1"><button id="zoomReset" type="button">100%</button></span>
         </div>
         <div class="m-item">
-          <b>起唱预备拍（含定音 do）</b>
+          <b>起唱预备拍（自由起调时不定音）</b>
           <button id="countIn" type="button">预备拍</button>
         </div>
         <div class="m-item">
@@ -905,7 +1136,7 @@
           <span><kbd>R</kbd> 回到开头</span>
           <span><kbd>←</kbd>/<kbd>→</kbd> 前后一拍</span>
           <span><kbd>Alt+←/→</kbd> 切换考曲</span>
-          <span><kbd>A–;</kbd> / <kbd>W–P</kbd> 弹小钢琴</span>
+          <span><kbd>Z X C / A–;</kbd> / <kbd>W–P</kbd> 弹小钢琴</span>
           <span><kbd>Esc</kbd> 关闭浮层</span>
         </div>
       </div>
@@ -919,7 +1150,7 @@
     <button id="mPlay" type="button" aria-label="播放或暂停">▶</button>
     <button id="mVoiceBtn" class="m-tab" type="button"><b id="mVoiceVal">钢琴</b><span>音色</span></button>
     <button id="mSpeedBtn" class="m-tab" type="button"><b id="mSpeedVal">100</b><span id="mSpeedSub">BPM</span></button>
-    <button id="mMicBtn" class="m-tab" type="button" aria-pressed="false"><b>测音</b><span>音准</span></button>
+    <button id="mMicBtn" disabled class="m-tab" type="button" aria-pressed="false"><b>测音</b><span>加载中</span></button>
     <button id="mMoreBtn" class="m-tab" type="button" aria-expanded="false"><b>⋯</b><span>功能</span><i id="mMoreDot" hidden></i></button>
   </div>
 </div>
@@ -952,7 +1183,7 @@
 </div>
 
 <div id="quizMask"></div>
-<div id="quizDialog" role="dialog" aria-label="考前 1 分钟速刷小测">
+<div id="quizDialog" role="dialog" aria-modal="true" aria-label="考前 1 分钟速刷小测">
   <div class="hd"><b>考前 1 分钟速刷</b><button class="x" id="quizClose" type="button" aria-label="关闭">×</button></div>
   <div class="qbar">
     <span class="qseg" id="quizModes">
@@ -977,7 +1208,7 @@
         <button id="quizReplay" type="button">重听本题</button>
       </div>
     </div>
-    <div id="quizFb"></div>
+    <div aria-live="polite" id="quizFb"></div>
     <div id="quizChoices"></div>
   </div>
   <div id="quizSummary" hidden>
@@ -988,24 +1219,40 @@
 </div>
 
 <div id="prMask"></div>
-<div id="prDialog" role="dialog" aria-label="音准可视化报告">
+<div id="prDialog" role="dialog" aria-modal="true" aria-label="音准可视化报告">
   <div class="hd"><b id="prTitle">音准可视化报告</b><button class="x" id="prClose" type="button" aria-label="关闭">×</button></div>
   <div id="prEmpty" hidden>
-    尚无本次跟唱记录。<br>
-    打开「音准自检」后点击 ▶ 跟唱一段（建议戴耳机），唱完自动生成音准曲线与小节热力图。
+    尚无有效记录。开麦后按播放或跟弹，用谱上的唱名连续唱一段。
   </div>
   <div id="prContent" hidden>
+    <section class="grade-panel">
+      <div class="grade-line"><span aria-label="音准分数"><strong id="prScore"></strong> / 100</span>
+        <button id="prRank" type="button">本曲排行榜</button></div>
+      <div id="prBreakdown"></div>
+      <details><summary>分数怎么算</summary>逐音比较音高，再比较相邻音程。偏差在 20 音分内得满分，至 100 音分线性降至零。未测音和断开的音程不计分，分母仍为整段。总分四舍五入，单音练习只计音高。命中率另按 ±60 音分统计。</details>
+      <p id="rankEligibility"></p>
+      <form id="rankForm" hidden autocomplete="off">
+        <label for="rankName">公开昵称 · 2–12 个汉字、字母、数字或下划线</label>
+        <input id="rankName" type="text" placeholder="请使用昵称，避免真实姓名" maxlength="12" required autocomplete="off" spellcheck="false">
+        <label class="consent"><input type="checkbox" id="rankConsent" required>我同意提交昵称、曲号与逐音偏差用于计分，并公开昵称和本曲最高分，保留 30 天。不上传录音。</label>
+        <button id="rankSend" type="submit" disabled>同意并提交成绩</button>
+      </form>
+      <div id="rankResult" role="status"></div>
+    </section>
+    <p id="prCoverage"></p>
+    <p id="prIntervals"></p>
+    <p class="practice-note">请用谱上的唱名唱旋律。只测音高，不识别唱名发音，也不评节奏。未测音无法判断，外放声音可能被拾取。</p>
     <div class="pr-kpis">
       <div class="pr-kpi pr-kpi-ring">
         <svg id="prRing" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg"></svg>
         <div>
-          <div class="pr-kpi-lbl">音准命中率</div>
+          <div class="pr-kpi-lbl">已测命中率</div>
           <div class="pr-kpi-sub" id="prHitSub">0 / 0 音命中</div>
         </div>
       </div>
       <div class="pr-kpi">
-        <div class="pr-kpi-lbl">平均偏差</div>
-        <div class="pr-kpi-val" id="prBiasVal">±0¢</div>
+        <div class="pr-kpi-lbl">平均绝对偏差</div>
+        <div class="pr-kpi-val" id="prBiasVal">0¢</div>
         <div class="pr-kpi-sub" id="prBiasSub">整体稳定</div>
       </div>
       <div class="pr-kpi">
@@ -1014,28 +1261,75 @@
         <div class="pr-kpi-sub" id="prWeakSub">—</div>
       </div>
     </div>
-    <div class="pr-sec-hd">逐音音分曲线<span>绿带为 ±50¢ 舒适区（±60¢ 内计命中）· 点击音点定位</span></div>
+    <div class="pr-sec-hd">逐音音分曲线<span>绿带为练习范围（±60¢）· 点击音点定位</span></div>
     <div class="pr-chart-box"><svg id="prCurve" viewBox="0 0 500 148" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div class="pr-sec-hd">小节音准热力图<span>显示最偏音误差 · 点击任意小节直接跳转</span></div>
     <div id="prHeatmap"></div>
-    <div class="pr-sec-hd">针对性练唱建议<span>按本次数据自动诊断</span></div>
+    <div class="pr-sec-hd">针对性练唱建议<span>按本次有效记录建议</span></div>
     <div id="prAdvice"></div>
     <div class="pr-acts">
+      <button id="prAgain" type="button">开麦再唱一遍</button>
       <button id="prFlagBtn" type="button" hidden>一键标为易错</button>
       <button id="prLoopWorst" type="button" hidden>循环重练最弱小节</button>
     </div>
   </div>
 </div>
 
+<div id="rankMask" hidden></div>
+<section id="rankDialog" aria-modal="true" role="dialog" aria-labelledby="rankTitle" hidden>
+  <div class="rank-head"><b id="rankTitle">本曲排行榜</b><button type="button" id="rankClose" class="x" aria-label="关闭排行榜">×</button></div>
+  <p>自由起调 · 原速独唱 · 近 30 天前 20 名</p>
+  <button type="button" id="rankStart" disabled>开麦挑战本曲</button>
+  <p class="rank-desc">开启预备拍，退出循环和跟弹。请一遍唱完，暂停、跳转、变速或开伴奏会退出挑战。有效覆盖至少 80% 后可自愿提交。</p>
+  <p class="rank-desc">开始时仅申请本曲临时凭证，结束后可选填昵称并同意上榜。每个浏览器每曲只保留最高分，清除 Cookie 后无法在本机撤回。</p>
+  <div id="rankStatus" role="status"></div>
+  <button id="rankRemove" type="button" hidden>撤回我的本曲成绩</button>
+  <ol id="rankList"></ol>
+</section>
 <script>
+  window.SMF_VERSION = '20261213v23';
+  // Keep keyboard focus and shortcuts inside the active exercise.
+  window.practiceDialog = (dlg, open) => {
+    if (open) {
+      dlg.returnTo = document.activeElement;
+      dlg.querySelector('.x').focus();
+    } else {
+      const btn = dlg.returnTo;
+      (btn?.offsetWidth ? btn : document.querySelector('body.ui-mobile #mMoreBtn, body:not(.ui-mobile) #play'))?.focus();
+    }
+  };
+  document.addEventListener('keydown', e => {
+    const dlg = document.querySelector('[aria-modal="true"].open');
+    if (!dlg || e.key !== 'Tab') return;
+    const items = [...dlg.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')].filter(el=>el.getClientRects().length);
+    const pos = items.indexOf(document.activeElement);
+    e.preventDefault();
+    items[(pos + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
+  }, true);
+  window.addEventListener('DOMContentLoaded', () => {
+    const rank = document.getElementById('rankOpen');
+    rank.disabled = !window.RankBoard || !window.PitchMeter;
+    if (rank.disabled) rank.textContent = '组件未加载，请刷新';
+    if (!window.PitchMeter) {
+      for (const id of ['micBtn','mMicBtn']) {
+        const button = document.getElementById(id);
+        button.disabled = false;
+        button.textContent = '重载测音';
+        button.title = '测音组件未加载，点击刷新页面重试';
+        button.onclick = () => location.reload();
+      }
+    }
+  });
   if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=20261212v19').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=20261213v23').catch(() => {});
   }
 </script>
-<script src="audio.js?v=20261212v19"></script>
-<script src="player.js?v=20261212v19"></script>
-<script src="keyboard.js?v=20261212v19"></script>
-<script src="pitch.js?v=20261212v19"></script>
-<script src="quiz.js?v=20261212v19"></script>
+<script src="audio.js?v=20261213v23"></script>
+<script src="player.js?v=20261213v23"></script>
+<script src="keyboard.js?v=20261213v23"></script>
+<script src="intonation.js?v=20261213v23"></script>
+<script src="ranking.js?v=20261213v23"></script>
+<script src="pitch.js?v=20261213v23"></script>
+<script src="quiz.js?v=20261213v23"></script>
 </body>
 </html>

@@ -1,22 +1,23 @@
-const VERSION = '20261212v19';
+const VERSION = '20261213v23';
 const SAMPLE_VERSION = '20261211v16';
-const CACHE_NAME = 'smf2-' + VERSION;
 const scope = new URL(self.registration.scope);
+const prefix = 'smf2-' + encodeURIComponent(scope.pathname) + '-';
+const CACHE_NAME = prefix + VERSION;
 const index = new URL('index.html', scope).href;
 const versioned = path => path + '?v=' + VERSION;
-const sampleVersioned = path => path + '?v=' + SAMPLE_VERSION;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([
-    index, ...['audio.js', 'player.js', 'keyboard.js', 'pitch.js', 'quiz.js'].map(versioned),
-    'bravura-subset.otf', 'data/pieces.json', 'data/notes.json', 'data/keys.json',
-    sampleVersioned('samples/piano.json'), sampleVersioned('samples/jennifer.json'),
-  ])).then(() => self.skipWaiting()));
+    index, ...['audio.js', 'player.js', 'keyboard.js', 'intonation.js', 'ranking.js', 'pitch.js', 'quiz.js'].map(versioned),
+    ...['bravura-subset.otf','data/pieces.json','data/notes.json','data/keys.json'].map(versioned),
+  ]).then(() => Promise.allSettled(['piano','jennifer'].map(voice =>
+    cache.add('samples/' + voice + '.json?v=' + SAMPLE_VERSION)
+  )))));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(names => Promise.all(names
-    .filter(name => name.startsWith('smf2-') && name !== CACHE_NAME)
+    .filter(name => name.startsWith(prefix) && name !== CACHE_NAME)
     .map(name => caches.delete(name)))).then(() => self.clients.claim()));
 });
 

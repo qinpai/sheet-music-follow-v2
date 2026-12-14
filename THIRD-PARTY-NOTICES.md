@@ -16,7 +16,7 @@
 - 作者：Steinberg Media Technologies GmbH
 - 许可：SIL Open Font License 1.1
 - 来源：<https://github.com/steinbergmedia/bravura>
-- 说明：精简子集包含页面使用的谱号、拍号、全音符符头、符尾、变音记号和休止符。OFL 全文见 <https://scripts.sil.org/OFL>。
+- 说明：精简子集使用独立字体名 StudyScore，保留原作者和许可信息。子集包含页面使用的谱号、拍号、全音符符头、符尾、变音记号和休止符。OFL 全文见 <https://scripts.sil.org/OFL>。
 
 ## 唱名人声采样 · `samples/jennifer.json`
 
@@ -28,7 +28,7 @@
 
 ## 曲目数据 · `data/`
 
-曲目为练习用的简谱旋律，来源见 `data/pieces.json` 的 `source` 字段。其中传统民歌与公有领域作品可自由使用；现当代作品（《风中有朵雨做的云》《踏浪》《青年友谊圆舞曲》）版权归原作者及出版方所有，仅作个人练习与教学演示之用，随仓库分发不构成对这些作品的授权。
+曲目为练习用的简谱旋律，来源见 `data/pieces.json` 的 `source` 字段。第 32 首《未署名乐曲》出处不详，传统曲目的具体谱本也应单独核对。现当代作品（《风中有朵雨做的云》《踏浪》《青年友谊圆舞曲》）版权归原作者及出版方所有，仅作个人练习与教学演示之用，随仓库分发不构成对这些作品的授权。
 
 ## 依赖
 

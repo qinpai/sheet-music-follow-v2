@@ -1,4 +1,4 @@
-﻿# 从上游获取唱名人声采样（GPL-3.0，不随本仓库分发）
+﻿# 获取本地重建所需的原始 WAV（发布版只包含打包后的 JSON）
 #
 # 用法：
 #   powershell -File scripts/fetch-solfege-samples.ps1
@@ -10,13 +10,16 @@
 # 需要切成单音；切分规则见 scripts/split-solfege.py。
 
 param(
-    [string[]]$Voice = @('jennifer', 'chengu')
+    [ValidateSet('jennifer', 'chengu')]
+    [string[]]$Voice = @('jennifer', 'chengu'),
+    [ValidatePattern('^(master|[0-9a-fA-F]{40})$')]
+    [string]$Revision = 'master'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$raw = 'https://raw.githubusercontent.com/wcgbg/solfege-samples/master/samples'
-$tmp = Join-Path $env:TEMP 'solfege-samples-dl'
+$raw = "https://raw.githubusercontent.com/wcgbg/solfege-samples/$Revision/samples"
+$tmp = Join-Path $env:TEMP "solfege-samples-dl-$Revision"
 
 $python = $null
 foreach ($c in @('python', 'python3', 'py')) {
@@ -48,6 +51,7 @@ foreach ($v in $Voice) {
     }
     if (-not $wav) { throw "$v 的录音下载失败，请检查上游是否改名" }
 
+    Write-Host "上游 $Revision / $v / $n  SHA256 $((Get-FileHash -LiteralPath $wav -Algorithm SHA256).Hash)"
     # 切分脚本按文件名里的 scale<起>-<止> 判定音域，所以落盘名要保持原名
     $named = Join-Path $tmp (Split-Path $wav -Leaf)
     if ($named -ne $wav) {
@@ -60,4 +64,4 @@ foreach ($v in $Voice) {
 }
 
 Write-Host ''
-Write-Host '采样已写入 samples/。这些音频受 GPL-3.0 约束，仅在本机使用，不要提交到仓库。'
+Write-Host '单音 WAV 已写入 samples/。发布用 JSON 请另行打包，并保留对应许可和来源记录。'

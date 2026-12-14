@@ -68,12 +68,38 @@
   const sylOf = midi => solfaOf(midi).name;
 
   /* ---------------- 数据 ---------------- */
+  function notice(text) {
+    const el = $('#notice');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+  }
+  async function readData(name) {
+    const ctrl=new AbortController();
+    const timeout=setTimeout(()=>ctrl.abort(),20000);
+    try {
+      const response=await fetch('data/'+name+'.json?v='+window.SMF_VERSION,{signal:ctrl.signal});
+      if (!response.ok) throw new Error(name+' HTTP '+response.status);
+      return await response.json();
+    } catch(error) {
+      if(ctrl.signal.aborted) throw new Error('曲谱加载超时，请重试');
+      throw error;
+    } finally {clearTimeout(timeout);}
+  }
   async function boot() {
-    const [p, n, k] = await Promise.all([
-      fetch('data/pieces.json').then(r => r.json()),
-      fetch('data/notes.json').then(r => r.json()),
-      fetch('data/keys.json').then(r => r.json()).catch(() => []),
-    ]);
+    const [p, n, k] = await Promise.all([readData('pieces'), readData('notes'), readData('keys')]);
+    if (!Array.isArray(p?.pieces) || !p.pieces.length || !Array.isArray(k)) throw new Error('曲目或调号格式无效');
+    for (const piece of p.pieces) {
+      const list = n[piece.id];
+      if (!Array.isArray(list) || list.length !== piece.noteCount || !list.length ||
+          ![2,3,4].includes(piece.bpb) || piece.meter !== piece.bpb + '/4' ||
+          !(piece.bpm > 0) || piece.beats !== piece.bars * piece.bpb ||
+          !k.some(key=>key.no===piece.no) ||
+          list.some((v,i)=> !Number.isInteger(v.p) || v.p<48 || v.p>83 ||
+            !Number.isFinite(v.s) || !Number.isFinite(v.d) || v.d<=0 || v.s<0 ||
+            v.s+v.d > piece.beats || v.bar!==Math.floor(v.s/piece.bpb) ||
+            (i && v.s < list[i-1].s + list[i-1].d))) throw new Error('曲谱格式无效 ' + piece.no);
+    }
     S.keys = Array.isArray(k) ? k : (k.keys || []);
     S.pieces = p.pieces || p;
     S.notesDb = n;
@@ -117,8 +143,7 @@
   function load(no, opts = {}) {
     // 换曲只换谱面，不自动发声：先停掉正在播放的时间线，停在开头等用户按播放
     if (!opts.keepExam && S.exam) {
-      S.exam = false;
-      S.examPrev = null;
+      restorePreferences();
     }
     S.loading = S.counting = false; $('#countBadge').textContent = '';
     S.playSeq++;
@@ -157,9 +182,8 @@
     S.bpb = S.piece.bpb || 2;
     $('#wrap').scrollTo(0,0);
     build(); syncHud(); seekBeat(0);
-    if (S.wait) resetWait(true);
     applyScale(); render(); notifyState();
-    const activePick = document.querySelector('#picks .pick:has(button.on)') || document.querySelector('#picks button.on');
+    const activePick = document.querySelector('#picks button.on')?.closest('.pick');
     if (activePick && typeof activePick.scrollIntoView === 'function') {
       activePick.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
@@ -171,13 +195,15 @@
     try { return localStorage.getItem('smf2.' + key) ?? fallback; } catch { return fallback; }
   }
   function remember(key, value) {
-    try { localStorage.setItem('smf2.' + key, value); } catch {}
+    try { localStorage.setItem('smf2.' + key, value); } catch { notice('浏览器未能保存设置，本次练习仍可继续'); }
   }
   S.view = pref('view', 'sheet');
   S.mask = pref('mask', 'all');
   S.countIn = pref('count', '1') === '1';
   const savedVoice = pref('voice', 'piano');
   if (savedVoice === 'piano' || savedVoice === 'jennifer' || savedVoice === 'both') S.voice = savedVoice;
+  const volume = Number(pref('volume','90'));
+  S.volume = Number.isFinite(volume) ? Math.max(0, Math.min(100,volume)) : 90;
   const savedMix = Number(pref('mix', '58'));
   if (Number.isFinite(savedMix)) S.mix = Math.max(0, Math.min(100, Math.round(savedMix)));
   try {
@@ -204,6 +230,7 @@
     const set = new Set(getFlags());
     document.querySelectorAll('#score .bar-head').forEach(el => {
       el.classList.toggle('flagged', set.has(+el.dataset.bar));
+      el.setAttribute('aria-pressed', String(set.has(+el.dataset.bar)));
     });
   }
   const isSheet = () => S.view === 'sheet';
@@ -396,9 +423,13 @@
         const head = document.createElementNS(NS,'g');
         head.setAttribute('class','bar-head' + (flagSet.has(bar.i) ? ' flagged' : ''));
         head.setAttribute('data-bar', bar.i);
+        head.setAttribute('role','button');
+        head.setAttribute('tabindex','0');
+        head.setAttribute('aria-pressed',String(flagSet.has(bar.i)));
+        head.setAttribute('aria-label','标记第 ' + (bar.i+1) + ' 小节');
         const hit = document.createElementNS(NS,'rect');
-        hit.setAttribute('x', bar.x - 16); hit.setAttribute('y', STAFF_TOP - 44);
-        hit.setAttribute('width', 40); hit.setAttribute('height', 24);
+        hit.setAttribute('x',bar.x-26); hit.setAttribute('y',STAFF_TOP-60);
+        hit.setAttribute('width',56); hit.setAttribute('height',56);
         hit.setAttribute('class', 'bar-flag-hit');
         const num = document.createElementNS(NS,'text');
         num.setAttribute('x', bar.x - 10); num.setAttribute('y', STAFF_TOP - 28);
@@ -555,6 +586,13 @@
         bar.edgeL = add('line',{x1:ax+1,x2:ax+1,y1:STAFF_TOP-14,y2:cutY,class:'loop-edge',visibility:'hidden'});
         bar.edgeR = add('line',{x1:ax+aw-1,x2:ax+aw-1,y1:STAFF_TOP-14,y2:cutY,class:'loop-edge',visibility:'hidden'});
       });
+      // Limit each touch area to the midpoint between adjacent score events.
+      if (sheet) notes.forEach(({index},i) => {
+        const {x,y} = geo[index];
+        const left = i ? Math.max(x-26,(x+geo[notes[i-1].index].x)/2) : x-26;
+        const right = i+1<notes.length ? Math.min(x+26,(x+geo[notes[i+1].index].x)/2) : x+26;
+        add('rect',{x:left,y:y-26,width:right-left,height:52,class:'note-hit','data-i':index});
+      });
       row.labels = [...g.querySelectorAll('.lyr,.od')];
       if (sheet) {
         const cur = document.createElementNS(NS, 'g');
@@ -700,6 +738,12 @@
     const fill = $('#progFill'), thumb = $('#progThumb'), meta = $('#progMeta');
     if (!fill || !S.totalBeats) return;
     const pct = Math.max(0, Math.min(100, (beat / S.totalBeats) * 100));
+    const track = $('#progRail');
+    if (track) {
+      track.setAttribute('aria-valuemax',String(S.totalBeats));
+      track.setAttribute('aria-valuenow',beat.toFixed(2));
+      track.setAttribute('aria-valuetext','第 ' + Math.min(S.piece.bars,Math.floor(beat/S.bpb)+1)+' 小节');
+    }
     fill.style.width = pct.toFixed(2) + '%';
     if (thumb) thumb.style.left = pct.toFixed(2) + '%';
     if (meta) {
@@ -719,7 +763,7 @@
     if (idx === S.curIndex) return;
     S.curIndex = idx;
     const rawMidi = idx >= 0 ? S.notes[idx].p : null;
-    const nextMidi = S.wait && !S.waitHint ? null : rawMidi;
+    const nextMidi = S.exam || (S.wait && (!S.waitHint || S.waitDone)) ? null : rawMidi;
     if (nextMidi !== S.activeMidi) {
       S.activeMidi = nextMidi;
       notifyState();
@@ -728,6 +772,20 @@
     svg.querySelectorAll('.on').forEach(e => e.classList.remove('on'));
     if (idx < 0) return;
     svg.querySelectorAll('[data-i="' + idx + '"]').forEach(el => el.classList.add('on'));
+    keepNoteVisible();
+  }
+
+  // A short landscape viewport may show only the whitespace above the first staff.
+  function keepNoteVisible() {
+    if (!isSheet() || !document.body.classList.contains('ui-mobile')) return;
+    const wrap = $('#wrap');
+    if (wrap.clientHeight >= 150) return;
+    const note = $('#score .nh.on');
+    if (!note) return;
+    const box = note.getBoundingClientRect(), view = wrap.getBoundingClientRect();
+    if (box.top < view.top || box.bottom > view.bottom) {
+      wrap.scrollTop += (box.top + box.bottom - view.top - view.bottom)/2;
+    }
   }
 
   function fmtTime(beat) {
@@ -837,6 +895,8 @@
     }
   }
 
+  // Keep the on-demand decoder for memory-constrained devices.
+  const lightAudio = window.navigator?.connection?.saveData || window.navigator?.deviceMemory <= 4;
   async function loadKit(voice, priorityPitches) {
     const kit = getKit(voice);
     if (kit.complete) return kit;
@@ -847,9 +907,16 @@
       await decodePitches(kit, ctx, packed.pitches);
       return kit;
     }
-    const priority = [...new Set([...priorityPitches].map(midi => samplePitch(voice, packed.pitches, midi)))];
+    const priority = [...new Set([...priorityPitches].map(midi => samplePitch(voice, packed.pitches, midi)).filter(Number.isInteger))];
     await decodePitches(kit, ctx, priority);
-    if (!kit.complete) kit.background ||= finishKit(kit, ctx).finally(() => { kit.background = null; });
+    if (voice === 'jennifer') {
+      for (const midi of priorityPitches) {
+        if (pickVocalSample(kit.list, midi) != null) continue;
+        const backups = packed.pitches.filter(p => !priority.includes(p) && p % 12 === ((midi-(S.doPc||0)+12)%12));
+        await decodePitches(kit,ctx,backups);
+      }
+    }
+    if (!lightAudio && !kit.complete) kit.background ||= finishKit(kit, ctx).finally(() => { kit.background = null; });
     return kit;
   }
 
@@ -878,8 +945,10 @@
   function prepareAudio() {
     for (const voice of new Set(['piano', ...voicesFor(S.voice)])) void prefetchKit(voice);
     const prefetchVocal = () => { void prefetchKit('jennifer'); };
-    if (window.requestIdleCallback) window.requestIdleCallback(prefetchVocal);
-    else setTimeout(prefetchVocal, 0);
+    if (!lightAudio) {
+      if (window.requestIdleCallback) window.requestIdleCallback(prefetchVocal);
+      else setTimeout(prefetchVocal, 0);
+    }
 
     const gestures = ['pointerdown', 'keydown', 'pointerup'];
     const options = { once: true, passive: true, capture: true };
@@ -905,30 +974,16 @@
     return best;
   }
 
-  /* 按唱名音级挑样本：在匹配音级的样本中取最靠近目标 MIDI 音高的那个，减少移调幅度 */
-  function pickByDegree(list, pc, targetMidi) {
-    const ref = typeof targetMidi === 'number' ? targetMidi : 60;
-    let best = list[0], bd = 99, bc = 999;
-    for (const q of list) {
-      const qp = ((q % 12) + 12) % 12;
-      const diff = Math.abs(qp - pc);
-      const d = Math.min(diff, 12 - diff);
-      const c = Math.abs(q - ref);
-      if (d < bd || (d === bd && c < bc)) { bd = d; best = q; bc = c; }
-    }
-    return best;
-  }
-
   /* 固定唱名 / C 调直接按绝对音高取样（0 半音移调）；首调非 C 调按相对音级取对应唱名样本 */
-  function pickVocalSample(list, midi) {
-    if (!S.doPc) return nearest(list, midi);
-    const degPc = (((midi - S.doPc) % 12) + 12) % 12;
-    return pickByDegree(list, degPc, midi);
+  function pickVocalSample(list, midi, shift=0) {
+    // Never substitute a different syllable just because its pitch is closer.
+    const degPc = (((midi - (S.doPc || 0)) % 12) + 12) % 12;
+    return nearest(list.filter(p => p % 12 === degPc), midi+shift);
   }
 
   let MG = null;
   function master() {
-    if (!MG) { MG = S.ctx.createGain(); MG.gain.value = 0.9; MG.connect(S.ctx.destination); }
+    if (!MG) { MG = S.ctx.createGain(); MG.gain.value = S.volume/100; MG.connect(S.ctx.destination); }
     return MG;
   }
 
@@ -946,6 +1001,14 @@
 
   function fire(n, when, bpm = S.bpm) {
     const ctx = S.ctx;
+    if (S.exam) return;
+    const mic = window.PitchMeter;
+    const singing = mic?.isActive();
+    const shift = singing ? mic.guideShift() : 0;
+    // Wait until the singer has established a key. Never transpose the
+    // sample lookup itself: it encodes the syllable printed on the score.
+    if (shift == null) return;
+    const voice = singing ? 'jennifer' : S.voice;
     const durSec = Math.max(.035, Math.min(n.d, loopEnd()-n.s) * 60 / bpm);
     STATS.fired++;
     const dms = (when - ctx.currentTime) * 1000;
@@ -961,28 +1024,32 @@
     const incoming = Boolean(previous && !breathBefore && n.s > S.startBeat &&
       n.s - previous.s - previous.d < .02 && previous.p !== n.p);
     let nextPre = 0;
-    if (joined && S.voice !== 'piano' && KITS.jennifer?.list.length) {
-      const kit = KITS.jennifer, pitch = pickVocalSample(kit.list, next.p);
-      nextPre = PracticeAudio.preRoll(kit.bufs.get(pitch), 2 ** ((next.p-pitch)/12), durSec*.25);
+    if (joined && voice !== 'piano' && KITS.jennifer?.list.length) {
+      const kit = KITS.jennifer, pitch = pickVocalSample(kit.list, next.p,shift);
+      if (pitch != null) nextPre = PracticeAudio.preRoll(kit.bufs.get(pitch), 2 ** ((next.p+shift-pitch)/12), durSec*.25);
     }
     const tail = breathEnd ? -.045 : joined ? (repeated ? -nextPre-.024 : .048) : 0;
-    emit(n.p, t0, durSec, S.voice, advance, tail, S.scheduled, { incoming, nextPre, breathEnd });
+    emit(n.p, t0, durSec, voice, advance, tail, S.scheduled, { incoming, nextPre, breathEnd, singing, shift });
   }
 
   let buses;
+  function needsFallback(midi) {
+    return pickVocalSample(KITS.jennifer?.list || [], midi) == null;
+  }
   function mixLevels(voice) {
     if (voice === 'piano') return { vocal: 0, piano: .9 };
     if (voice === 'jennifer') return { vocal: .85, piano: 0 };
     const t = Math.max(0, Math.min(1, S.mix / 100));
-    return { vocal: +(0.12 + 0.74 * t).toFixed(3), piano: +(0.86 - 0.72 * t).toFixed(3) };
+    return { vocal: .85*t, piano: .9*(1-t) };
   }
   function emit(midi, at, duration, voice, advance, tail, events, blend) {
     buses ||= PracticeAudio.room(S.ctx, master());
     let played = false;
     function layer(kit, vocal, level) {
       if (!kit?.list.length || !(level > 0)) return;
-      const pitch = vocal ? pickVocalSample(kit.list, midi) : nearest(kit.list, midi);
-      const rate = 2 ** ((midi - pitch) / 12);
+      const pitch = vocal ? pickVocalSample(kit.list, midi, blend?.shift) : nearest(kit.list, midi);
+      if (pitch == null) return;
+      const rate = 2 ** ((midi + (blend?.shift || 0) - pitch) / 12);
       const event = PracticeAudio.sound(S.ctx, vocal ? buses.vocal : buses.piano,
         kit.bufs.get(pitch), rate, level, at, duration, vocal, advance, vocal || blend?.breathEnd ? tail : .12, blend);
       events.push(event);
@@ -990,13 +1057,13 @@
     }
     const levels = mixLevels(voice);
     if (voice !== 'piano') layer(KITS.jennifer, true, levels.vocal);
-    if (voice !== 'jennifer' || !played) layer(KITS.piano, false, played ? levels.piano : .9);
+    if (!blend?.singing && (voice !== 'jennifer' || !played)) layer(KITS.piano, false, played ? levels.piano : .9);
     return played;
   }
 
   function resetDone(fromBeat) {
     S.nextPass = null;
-    for (const n of S.notes) n._done = n.s < fromBeat - 1e-6;
+    for (const n of S.notes) n._done = n.s + n.d <= fromBeat + 1e-6;
   }
 
   /* 节拍器：每拍一下，小节第一拍加重，纳入 S.scheduled 以便暂停/拖动时立即停音 */
@@ -1031,6 +1098,7 @@
 
   async function play(withCount = true) {
     if (S.playing) return;
+    if (S.wait) $('#waitExit').click();
     stopPreviews();
     S.loading = true;
     const seq = ++S.playSeq;
@@ -1038,15 +1106,34 @@
     // 先占位，防止连点两次开两条时间线（会出现两个声音同时响）
     S.playing = true;
     S.followRow?.cursor?.setAttribute('visibility','hidden'); S.followRow = null;
-    const voice = S.voice, need = voicesFor(voice), pitches = currentPitches();
-    if (withCount && S.countIn && !need.includes('piano')) need.push('piano');
+    const freeKey = !!window.PitchMeter?.freeKey();
+    const singing = !!window.PitchMeter?.isActive();
+    const silent = S.exam || (singing && !window.PitchMeter.guideEnabled());
+    const voice = singing ? 'jennifer' : S.voice;
+    const need = silent ? [] : voicesFor(voice), pitches = currentPitches();
+    if (!freeKey && withCount && S.countIn && !need.includes('piano')) need.push('piano');
     setPlayButton(true, ctx.state !== 'running' || need.some(v => !hasPitches(v, pitches)));
     const resumed = resumeAudio(ctx);
     await Promise.all(need.map(v => loadKit(v, pitches)));
-    if (voice === 'jennifer' && !KITS.jennifer?.list.length) await loadKit('piano', pitches);
+    if (seq !== S.playSeq || !S.playing) return;
+    const noVocal = !silent && voice !== 'piano' && (voice !== 'both' || S.mix>0) && [...pitches].some(needsFallback);
+    if (noVocal && !singing && voice === 'jennifer') await loadKit('piano', pitches);
     if (seq !== S.playSeq || !S.playing) return;
     await resumed;
     if (seq !== S.playSeq || !S.playing) return;
+    const noPiano = !KITS.piano?.list.length;
+    if (ctx.state !== 'running') {
+      pause();
+      notice('音频暂停，请再次点播放恢复');
+      return;
+    }
+    if (!singing && !silent && noPiano && (voice === 'piano' || noVocal || (voice==='both' && !S.mix))) {
+      pause();
+      notice('音源未就绪，请检查网络并重新播放');
+      return;
+    }
+    notice(silent ? '' : singing && noVocal ? '部分唱名采样不可用，对应音将静音' : noVocal ? '部分人声不可用，已用钢琴替代' :
+      noPiano && voice==='both' ? '钢琴不可用，当前仅播放人声' : '');
     S.loading = false;
     if (S.loopB != null && (S.startBeat < S.loopA*S.bpb || S.startBeat >= loopEnd())) S.startBeat = S.loopA*S.bpb;
     S.fullPass = S.loopA != null && S.startBeat === S.loopA*S.bpb;
@@ -1055,7 +1142,7 @@
     if (S.counting) {
       const period = 60/S.bpm;
       for(let i=0;i<S.bpb;i++) metroClick(S.startCtx+i*period,i===0);
-      emit(60+S.keyDoPc,S.startCtx,Math.min(.35,period*.7),'piano',0,0,S.scheduled);
+      if (!freeKey) emit(60+S.keyDoPc,S.startCtx,Math.min(.35,period*.7),'piano',0,0,S.scheduled);
       S.startCtx += S.bpb*period;
     }
     S.startBeat = Math.min(S.startBeat, S.totalBeats);
@@ -1100,6 +1187,7 @@
   }
 
   function pause() {
+    window.PitchMeter?.interruptRank();
     const b = S.counting || S.loading ? S.startBeat : Math.max(0, Math.min(beatNow(), S.totalBeats));
     S.loading = S.counting = false; $('#countBadge').textContent = '';
     S.playSeq++;
@@ -1112,11 +1200,15 @@
     render();
   }
 
-  function seekBeat(b) {
+  function seekBeat(b, fromWait = false) {
+    if (!Number.isFinite(b)) return;
+    if (!fromWait) window.PitchMeter?.interruptRank();
     if (S.loading || S.counting) pause();
     if (S.loopB != null && (b < S.loopA*S.bpb || b >= loopEnd())) b = S.loopA*S.bpb;
     S.fullPass = b === S.loopA*S.bpb;
     S.startBeat = Math.max(0, Math.min(S.totalBeats, b));
+    if (S.wait && !fromWait) { resetWait(false); return; }
+    if (!fromWait && !S.wait && S.startBeat === (S.loopA ?? 0)*S.bpb) window.PitchMeter?.beginRound();
     S.metroNext = null;
     resetDone(S.startBeat);
     if (S.playing) {
@@ -1150,7 +1242,10 @@
         const bpm = faster ? Math.min(S.bpm + 5, S.piece.bpm, 240) : S.bpm;
         const notes = S.notes.filter(n => n.s >= firstBeat && n.s < loopEnd() &&
           (n.s - firstBeat) * 60 / bpm < .12);
-        for (const n of notes) fire(n, boundary + (n.s - firstBeat) * 60 / bpm, bpm);
+        // A new free-key loop has no tuning yet. Never queue the old guide.
+        if (!window.PitchMeter?.freeKey()) {
+          for (const n of notes) fire(n, boundary + (n.s - firstBeat) * 60 / bpm, bpm);
+        }
         if (S.metro) metroClick(boundary, true);
         S.nextPass = { bpm, notes, clicked: S.metro };
       }
@@ -1159,6 +1254,7 @@
         S.bpm = pass.bpm;
         S.startCtx = boundary;
         S.startBeat = firstBeat;
+        window.PitchMeter?.beginRound();
         resetDone(firstBeat);
         pass.notes.forEach(n => { n._done = true; });
         S.metroNext = firstBeat + Number(pass.clicked);
@@ -1180,6 +1276,13 @@
     }
     for (const n of S.notes) {
       if (n._done || n.s >= loopEnd() || n.s > until) continue;
+      if (n.s < S.startBeat - 1e-6) {
+        // A seek or tempo change cancelled this sustained event. Play only its remainder.
+        n._done = true;
+        const remaining = n.s + n.d - S.startBeat;
+        if (remaining > 1e-6) fire({ ...n, s:S.startBeat, d:remaining }, S.startCtx);
+        continue;
+      }
       if (n.s + n.d < audioBeat - 0.02) { n._done = true; continue; }
       if (n.s < audioBeat - 0.10 && Math.abs(n.s - S.startBeat) > 0.12) { n._done = true; continue; }
       n._done = true;
@@ -1259,6 +1362,7 @@
     document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.m === S.voice));
     document.querySelectorAll('#picks button').forEach(b => b.classList.toggle('on', b.dataset.no === String(S.piece.no)));
     const mixctl = $('#mixctl');
+    if ($('#mMixRow')) $('#mMixRow').hidden = S.voice !== 'both';
     if (mixctl) {
       mixctl.hidden = S.voice !== 'both';
       if ($('#mix')) $('#mix').value = S.mix;
@@ -1269,7 +1373,7 @@
       examBar.hidden = !S.exam;
       if (S.exam) {
         $('#examInfo').textContent = '抽考第 ' + S.piece.no + ' 题《' + S.piece.title + '》 · ' +
-          (S.mask === 'exam' ? '纯谱模考' : '核对唱名') + ' · 原速 ' + S.piece.bpm;
+          (S.mask === 'exam' ? '独立视唱' : '核对唱名') + ' · 原速 ' + S.piece.bpm;
         $('#examPeek').textContent = S.mask === 'exam' ? '核对唱名' : '隐藏唱名';
       }
     }
@@ -1281,6 +1385,7 @@
   function fillKeys() {
     const sel = $('#key');
     sel.innerHTML = PITCH_NAMES.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('');
+    sel.value = String(S.keyDoPc);
     sel.addEventListener('change', () => {
       S.keyDoPc = +sel.value;
       // 主动改 1= 调号时自动切到首调模式，避免操作后毫无变化
@@ -1356,6 +1461,19 @@
     return {bar,beat};
   }
 
+  function restorePreferences() {
+    const prev = S.examPrev;
+    S.exam = false;
+    S.examPrev = null;
+    if (prev) {
+      S.mask = prev.mask;
+      S.countIn = prev.countIn;
+      $('#maskMode').value = S.mask;
+      $('#countIn').setAttribute('aria-pressed', String(S.countIn));
+    }
+    return prev;
+  }
+
   function wirePractice() {
     const views = [...document.querySelectorAll('[data-view]')];
     const paintViews = () => views.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.view===S.view)));
@@ -1367,18 +1485,19 @@
     paintViews();
     $('#maskMode').value = S.mask;
     $('#maskMode').onchange = e => {
-      S.mask = e.target.value; remember('mask',S.mask); build(); syncHud(); render();
+      S.mask = e.target.value; if (!S.exam) remember('mask',S.mask); build(); syncHud(); render();
     };
     const count = $('#countIn');
     count.setAttribute('aria-pressed',String(S.countIn));
     count.onclick = () => {
-      S.countIn = !S.countIn; remember('count',S.countIn?'1':'0');
+      S.countIn = !S.countIn; if (!S.exam) remember('count',S.countIn?'1':'0');
       count.setAttribute('aria-pressed',String(S.countIn));
     };
     $('#loop').onclick = () => {
       if (S.playing) pause();
       S.selectLoop = !S.selectLoop && S.loopB == null;
       S.loopA = S.loopB = null; updateLoop();
+      if (S.wait) resetWait(true); else window.PitchMeter?.beginRound();
     };
     if ($('#loopCancel')) {
       $('#loopCancel').onclick = () => {
@@ -1475,8 +1594,10 @@
       return pool[Math.floor(Math.random() * pool.length)] || S.pieces[0];
     }
     function startExam() {
+      exitWait();
       if (!S.exam) {
-        S.examPrev = { mask: S.mask, countIn: S.countIn, bpm: S.bpm };
+        S.examPrev = { no:S.piece.no, beat:beatNow(), mask:S.mask, countIn:S.countIn, bpm:S.bpm,
+          loopA:S.loopA, loopB:S.loopB, faster:S.faster };
       }
       const chosen = drawExamPiece();
       S.exam = true;
@@ -1491,27 +1612,25 @@
     }
     function exitExam() {
       if (!S.exam) return;
-      const prev = S.examPrev || {};
-      S.exam = false;
-      S.examPrev = null;
-      if (prev.mask) { S.mask = prev.mask; $('#maskMode').value = S.mask; }
-      if (typeof prev.countIn === 'boolean') {
-        S.countIn = prev.countIn;
-        count.setAttribute('aria-pressed', String(S.countIn));
-      }
-      if (S.piece) {
-        try {
-          const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
-          const kb = mem[String(S.piece.no)];
-          S.bpm = typeof kb === 'number' ? Math.max(30, Math.min(240, Math.round(kb))) : S.piece.bpm;
-        } catch { S.bpm = S.piece.bpm; }
-      }
-      build(); syncHud(); render();
+      const prev = restorePreferences();
+      if (!prev) return;
+      const url = new URL(location.href);
+      url.searchParams.set('p',prev.no);
+      history.replaceState(null,'',url);
+      load(prev.no);
+      Object.assign(S,{bpm:prev.bpm,loopA:prev.loopA,loopB:prev.loopB,faster:prev.faster});
+      updateLoop(); syncHud(); seekBeat(prev.beat);
+      window.PitchMeter?.beginRound();
     }
     if ($('#examBtn')) $('#examBtn').onclick = startExam;
     if ($('#examNext')) $('#examNext').onclick = startExam;
     if ($('#examExit')) $('#examExit').onclick = exitExam;
     if ($('#examPlay')) $('#examPlay').onclick = async () => {
+      if (S.mask !== 'exam') { S.mask='exam'; $('#maskMode').value='exam'; build(); syncHud(); }
+      S.bpm = S.piece.bpm;
+      S.countIn = true;
+      count.setAttribute('aria-pressed','true');
+      syncHud();
       if (S.playing) pause();
       seekBeat(0);
       resetDone(0);
@@ -1519,6 +1638,7 @@
     };
     if ($('#examPeek')) $('#examPeek').onclick = () => {
       if (!S.exam) return;
+      if (S.playing) pause();
       S.mask = S.mask === 'exam' ? 'all' : 'exam';
       $('#maskMode').value = S.mask;
       build(); syncHud(); render();
@@ -1554,15 +1674,18 @@
       const r = S.waitRange || waitBounds();
       const total = Math.max(1, r.last - r.first + 1);
       if (S.waitDone) {
-        const tries = S.waitStats.ok + S.waitStats.wrong;
-        const acc = tries ? Math.round((S.waitStats.ok / tries) * 100) : 100;
-        if (info) info.textContent = '跟弹完成 · 共 ' + total + ' 音 · 准确率 ' + acc + '%';
+        const {ok,first,skipped} = S.waitStats;
+        const attempted = S.waitStats.attempted.size;
+        if (info) info.textContent = '跟弹完成 · 已尝试 ' + attempted + '/' + total +
+          ' · 跳过 ' + skipped + (attempted ? ' · 首答正确 ' + first + '/' + attempted +
+          ' · 完成 ' + ok + '/' + total : ' · 暂无结果');
       } else {
         const cur = S.notes[S.waitIdx];
         const step = Math.max(1, S.waitIdx - r.first + 1);
         if (cur && info) {
           const sf = solfaOf(cur.p);
-          const targetTxt = S.mask === 'exam' ? '请看五线谱弹唱' : ('目标 ' + sf.name + '（' + midiLabel(cur.p) + '）');
+          const targetTxt = S.mask === 'exam' ? '请看五线谱弹唱' :
+            window.PitchMeter?.freeKey() ? '唱 ' + sf.name : '目标 ' + sf.name + '（' + midiLabel(cur.p) + '）';
           info.textContent = '跟弹等待 · 第 ' + step + '/' + total + ' 音 · ' + targetTxt;
         }
       }
@@ -1571,25 +1694,35 @@
         fb.dataset.kind = kind;
       }
     }
+    window.SMF.waitMiss = index => {
+      if (S.wait && !S.waitDone && S.notes[S.waitIdx]?.index === index) {
+        S.waitStats.attempted.add(index);
+        syncWaitBar('首次偏音，再唱一次', 'warn');
+      }
+    };
+    window.SMF.refreshWaitLabel = () => { if (S.wait && !S.waitDone) syncWaitBar(); };
     function resetWait(fromStart = false) {
       if (!S.notes.length) return;
       S.waitRange = waitBounds();
       S.waitDone = false;
-      S.waitStats = { ok: 0, wrong: 0 };
+      S.waitStats = { ok:0, first:0, attempted:new Set(), skipped:0 };
       if (fromStart) {
         S.waitIdx = S.waitRange.first;
       } else {
         const curBeat = S.playing ? beatNow() : S.startBeat;
-        const found = S.notes.findIndex((n, i) => i >= S.waitRange.first && i <= S.waitRange.last && n.s >= curBeat - 0.05);
+        const found = S.notes.findIndex((n, i) => i >= S.waitRange.first && i <= S.waitRange.last && n.s+n.d > curBeat + 1e-6);
         S.waitIdx = found >= 0 ? found : S.waitRange.first;
       }
+      S.waitRange.first = S.waitIdx;
+      window.PitchMeter?.beginRound();
       S.curIndex = -2;
-      seekBeat(S.notes[S.waitIdx].s);
+      seekBeat(S.notes[S.waitIdx].s, true);
       syncWaitBar('按小钢琴、电脑键盘或开麦唱准即可推进');
       notifyState();
     }
     window._resetWait = resetWait;
     function enterWait() {
+      if (S.exam) exitExam();
       if (S.playing) pause();
       S.wait = true;
       resetWait(false);
@@ -1604,6 +1737,7 @@
       S.wait = false;
       S.waitDone = false;
       S.curIndex = -2;
+      window.PitchMeter?.beginRound();
       syncWaitBar();
       syncMobileDock();
       window.SMF_KB?.setTempOpen?.(false);
@@ -1615,13 +1749,15 @@
       if (S.waitIdx < r.last) {
         S.waitIdx++;
         S.curIndex = -2;
-        seekBeat(S.notes[S.waitIdx].s);
+        seekBeat(S.notes[S.waitIdx].s, true);
         syncWaitBar(msg, kind);
       } else {
         S.waitDone = true;
         S.curIndex = -2;
         S.activeMidi = null;
-        syncWaitBar('本段全部命中！', 'ok');
+        syncWaitBar(S.waitStats.skipped ? '可重练跳过的音' : '本段完成', 'ok');
+        render();
+        notifyPlayEnd();
         notifyState();
       }
     }
@@ -1632,12 +1768,14 @@
         ? (((midi - target.p) % 12) + 12) % 12 === 0
         : midi === target.p;
       if (match) {
+        if (!S.waitStats.attempted.has(target.index)) S.waitStats.first++;
+        S.waitStats.attempted.add(target.index);
         S.waitStats.ok++;
         advanceWait(opts.source === 'mic' ? '✓ 唱准命中' : '✓ 命中', 'ok');
         return true;
       }
       if (opts.source !== 'mic') {
-        S.waitStats.wrong++;
+        S.waitStats.attempted.add(target.index);
         const dir = midi < target.p ? '高一点 ↑' : '低一点 ↓';
         syncWaitBar('按了 ' + solfaOf(midi).name + ' · 目标应' + dir, 'warn');
       }
@@ -1645,18 +1783,6 @@
     };
     if ($('#waitBtn')) $('#waitBtn').onclick = () => { if (S.wait) exitWait(); else enterWait(); };
     window._enterWait = enterWait;
-    window._setBpm = v => {
-      if (!S.piece) return;
-      const nv = Math.max(30, Math.min(240, Math.round(v)));
-      if (S.counting || S.loading) pause();
-      S.bpm = nv;
-      $('#bpm').value = nv;
-      if ($('#bpmn')) $('#bpmn').value = nv;
-      $('#speed').textContent = speedText(nv);
-      syncPresets();
-      syncMobileDock();
-      render();
-    };
     window._setMask = mode => {
       if (!['all', 'reveal', 'exam'].includes(mode)) return;
       S.mask = mode;
@@ -1679,7 +1805,7 @@
     };
     if ($('#waitExit')) $('#waitExit').onclick = exitWait;
     if ($('#waitRestart')) $('#waitRestart').onclick = () => resetWait(true);
-    if ($('#waitSkip')) $('#waitSkip').onclick = () => { if (S.wait && !S.waitDone) advanceWait('已跳过此音', ''); };
+    if ($('#waitSkip')) $('#waitSkip').onclick = () => { if (S.wait && !S.waitDone) { S.waitStats.skipped++; advanceWait('已跳过此音', ''); } };
     if ($('#waitHintBtn')) $('#waitHintBtn').onclick = () => {
       S.waitHint = !S.waitHint;
       S.curIndex = -2;
@@ -1693,6 +1819,14 @@
       if(S.mask !== 'reveal' || !event.target.hasAttribute('data-i')) return;
       score.querySelectorAll('[data-i="'+event.target.dataset.i+'"]').forEach(el => el.classList.toggle('peek',visible));
     }
+    score.addEventListener('keydown', e => {
+      const head = e.target.closest?.('.bar-head');
+      if (!head || !['Enter',' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (S.selectLoop) selectBar({i:+head.dataset.bar});
+      else toggleFlag(+head.dataset.bar);
+    });
     score.onpointerover = e => peek(e,true);
     score.onpointerout = e => peek(e,false);
     score.onclick = e => {
@@ -1707,11 +1841,8 @@
       if (S.selectLoop) { selectBar(bar); return; }
       const note = S.notes[e.target.dataset.i];
       if (S.wait && note) {
-        S.waitIdx = note.index;
-        S.waitDone = false;
-        S.curIndex = -2;
+        if (S.loopB != null && (note.s < S.loopA*S.bpb || note.s >= loopEnd())) return;
         seekBeat(note.s);
-        syncWaitBar();
         window.SMF.note(note.p, Math.min(1.2, note.d * 60 / S.bpm));
         return;
       }
@@ -1724,6 +1855,15 @@
 
   function wire() {
     wirePractice();
+    const volumeInput = $('#volume');
+    volumeInput.value = S.volume;
+    $('#volumeText').textContent = S.volume + '%';
+    volumeInput.oninput = () => {
+      S.volume = +volumeInput.value;
+      $('#volumeText').textContent = S.volume + '%';
+      remember('volume',String(S.volume));
+      if (MG) MG.gain.setTargetAtTime(S.volume/100,S.ctx.currentTime,.01);
+    };
     // 记住校准偏移与缩放
     try {
       const saved = JSON.parse(localStorage.getItem('smf2.pref2') || '{}');
@@ -1737,10 +1877,8 @@
     const zero = $('#synczero');
     if (zero) zero.addEventListener('click', e => {
       e.stopPropagation();
-      S.syncMs = 0;
       $('#sync').value = 0;
-      $('#syncv').textContent = '0 ms';
-      save();
+      $('#sync').dispatchEvent(new Event('input'));
     });
 
     // 节拍器开关（记住上次选择）
@@ -1768,6 +1906,13 @@
       await play();
     });
 
+    $('#progRail').addEventListener('keydown', e => {
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+      e.stopPropagation(); e.preventDefault();
+      seekBeat(e.key==='Home' ? 0 : e.key==='End' ? S.totalBeats :
+        beatNow() + (e.key==='ArrowRight' ? 1 : -1));
+    });
+
     const atQ = new URLSearchParams(location.search).get('at');
     if (atQ !== null) {
       seekBeat(parseFloat(atQ) || 0);
@@ -1779,6 +1924,7 @@
       if (m0) m0.classList.add('open');
     }
     function setBpm(v) {
+      window.PitchMeter?.interruptRank();
       const nv = Math.max(30, Math.min(240, Math.round(+v || S.bpm)));
       if (S.counting || S.loading) pause();
       const ab = S.playing ? audioBeatNow() : S.startBeat;
@@ -1793,7 +1939,7 @@
       }
       try {
         const mem = JSON.parse(localStorage.getItem('smf2.bpm') || '{}');
-        if (S.piece) mem[String(S.piece.no)] = nv;
+        if (S.piece && !S.exam) mem[String(S.piece.no)] = nv;
         localStorage.setItem('smf2.bpm', JSON.stringify(mem));
       } catch (e) { }
       $('#bpm').value = nv;
@@ -1803,6 +1949,7 @@
       syncMobileDock();
       render();
     }
+    window._setBpm = setBpm;
     $('#bpm').addEventListener('input', e => setBpm(+e.target.value));
     if ($('#bpmDown')) $('#bpmDown').addEventListener('click', () => setBpm(S.bpm - 5));
     if ($('#bpmUp')) $('#bpmUp').addEventListener('click', () => setBpm(S.bpm + 5));
@@ -1827,7 +1974,7 @@
     }
 
     document.querySelectorAll('#seg button').forEach(b => b.addEventListener('click', async () => {
-      const was = S.playing, beat = was && !S.loading && !S.counting ? beatNow() : S.startBeat;
+      const was = S.playing && !window.PitchMeter?.isActive(), beat = was && !S.loading && !S.counting ? beatNow() : S.startBeat;
       S.voice = b.dataset.m;
       remember('voice', S.voice);
       syncHud();
@@ -1872,23 +2019,8 @@
     const moreBtn = $('#moreBtn'), moreMenu = $('#moreMenu'), moreMask = $('#moreMask'), moreClose = $('#moreClose');
     const mSheetMask = $('#mSheetMask'), mPieceSheet = $('#mPieceSheet'), mSpeedSheet = $('#mSpeedSheet');
     const mPieceBtn = $('#mPieceBtn'), mSpeedBtn = $('#mSpeedBtn'), mMoreBtn = $('#mMoreBtn');
-    const coarseMQ = window.matchMedia('(pointer: coarse)');
     let activeMobileSheet = null;
     let lastMobileState = null;
-
-    function detectViewport() {
-      const vv = window.visualViewport;
-      const vw = Math.round(vv ? vv.width : window.innerWidth);
-      const vh = Math.round(vv ? vv.height : window.innerHeight);
-      document.documentElement.style.setProperty('--vvh', vh + 'px');
-      const isMobile = vw <= 767 || (coarseMQ.matches && vh <= 520 && vw <= 960);
-      const phoneTier = (vw <= 360 || vh <= 640) ? 'xs' : (vw >= 400 ? 'lg' : 'sm');
-      const orient = (vw > vh && vh <= 520) ? 'landscape' : 'portrait';
-      document.body.classList.toggle('ui-mobile', isMobile);
-      document.body.dataset.phone = phoneTier;
-      document.body.dataset.orient = orient;
-      return { vw, vh, isMobile };
-    }
 
     function openMobileSheet(kind) {
       activeMobileSheet = kind || null;
@@ -1974,8 +2106,17 @@
       if (window.SMF_KB?.syncMobile) window.SMF_KB.syncMobile(isMobile);
     }
 
-    const initVp = detectViewport();
-    syncResponsiveSlots(initVp.isMobile);
+    const layoutChoice=$('#layoutChoice');
+    layoutChoice.value=document.body.dataset.layout;
+    $('#restoreAuto').onclick=()=>{
+      openMore(false);
+      layoutChoice.value='auto';
+      window.SMFLayout.choose('auto');
+    };
+    layoutChoice.addEventListener('change',()=>{
+      openMore(false);
+      window.SMFLayout.choose(layoutChoice.value);
+    });
 
     // 移动端顶栏与底部 5 槽底座交互绑定
     if (mPieceBtn) mPieceBtn.addEventListener('click', () => openMobileSheet(activeMobileSheet === 'piece' ? null : 'piece'));
@@ -2077,35 +2218,31 @@
     stage.addEventListener('selectstart', e => e.preventDefault());
     stage.addEventListener('contextmenu', e => e.preventDefault());
 
-    let resizeTimer = 0;
-    const onViewportResize = () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        const vp = detectViewport();
-        const modeChanged = vp.isMobile !== lastMobileState;
-        syncResponsiveSlots(vp.isMobile);
-        const curW = Math.max(280, ($('#wrap')?.clientWidth || vp.vw) - 12);
-        syncHud();
-        if (modeChanged || Math.abs(curW - (S.lastBuildW || 0)) >= 2) build();
-        else applyScale();
-        render();
-      }, 60);
-    };
-    window.addEventListener('resize', onViewportResize);
-    window.addEventListener('orientationchange', () => setTimeout(onViewportResize, 160));
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', onViewportResize);
+    if (window.ResizeObserver) new ResizeObserver(keepNoteVisible).observe($('#wrap'));
+    window.SMFLayout.subscribe(vp=>{
+      const modeChanged = lastMobileState!==null && vp.isMobile !== lastMobileState;
+      syncResponsiveSlots(vp.isMobile);
+      const curW = Math.max(280, ($('#wrap')?.clientWidth || vp.vw) - 12);
+      syncHud();
+      if (modeChanged || Math.abs(curW - (S.lastBuildW || 0)) >= 2) build();
+      else applyScale();
+      render();
+    });
     window.addEventListener('keydown', e => {
+      if (e.defaultPrevented || document.querySelector('[role="dialog"].open[aria-modal=true]')) return;
       if (e.code === 'Escape') {
         if (activeMobileSheet) { openMobileSheet(null); return; }
         if (moreMenu && !moreMenu.hidden) { openMore(false); return; }
         if (pad && pad.classList.contains('open')) { openPad(false); return; }
         if (S.selectLoop) { S.selectLoop = false; S.loopA = S.loopB = null; updateLoop(); return; }
       }
+      if (e.target.closest?.('#kb .key') && ['ArrowLeft','ArrowRight','Home','End'].includes(e.code)) return;
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.altKey && e.code === 'ArrowLeft') { e.preventDefault(); window._stepPiece?.(-1); return; }
       if (e.altKey && e.code === 'ArrowRight') { e.preventDefault(); window._stepPiece?.(1); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code==='Space' && e.target.closest?.('button,[role=button]')) return;
       if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
       else if (e.code === 'KeyR' && !$('#quizDialog')?.classList.contains('open')) { e.preventDefault(); $('#restart')?.click(); }
       else if (e.code === 'ArrowRight' || e.code === 'BracketRight') { e.preventDefault(); seekBeat((S.playing ? beatNow() : S.startBeat) + 1); }
@@ -2154,7 +2291,8 @@
     isWaitMode: () => !!S.wait,
     solfaOf: midi => solfaOf(midi),
     currentTargetNote: () => {
-      const idx = S.wait && !S.waitDone ? S.waitIdx : S.curIndex;
+      if (S.wait && S.waitDone) return null;
+      const idx = S.wait ? S.waitIdx : S.curIndex;
       const n = idx >= 0 ? S.notes[idx] : null;
       if (!n) return null;
       return {
@@ -2163,27 +2301,50 @@
         name: solfaOf(n.p).name,
       };
     },
-    scoringTargets: (delaySec = 0.30, leadSec = 0.10) => {
-      if (S.wait && !S.waitDone && S.notes[S.waitIdx]) {
-        const n = S.notes[S.waitIdx];
-        return [{ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb), name: solfaOf(n.p).name }];
-      }
-      if (!S.playing || S.loading || S.counting) return [];
-      const bNow = beatNow();
-      const bLag = Math.max(0, bNow - delaySec * S.bpm / 60);
-      const bMid = Math.max(0, bNow - delaySec * 0.5 * S.bpm / 60);
-      const bLead = Math.min(S.totalBeats, bNow + leadSec * S.bpm / 60);
-      const out = [];
-      const seen = new Set();
-      for (const b of [bLag, bMid, bNow, bLead]) {
-        const idx = S.notes.findIndex(n => b >= n.s - 0.03 && b < n.s + Math.max(n.d, 0.06));
-        if (idx >= 0 && !seen.has(idx)) {
-          seen.add(idx);
-          const n = S.notes[idx];
-          out.push({ index: n.index, p: n.p, s: n.s, d: n.d, bar: Math.floor(n.s / S.bpb), name: solfaOf(n.p).name });
-        }
-      }
-      return out;
+    pause: () => { if (S.playing) pause(); stopPreviews(); },
+    isExam: () => S.exam,
+    refreshGuide() {
+      if (!S.playing) return;
+      const count = S.counting || S.loading;
+      pause();
+      return play(count);
+    },
+    prepareRank() {
+      if (S.playing) pause();
+      if (S.wait) $('#waitExit').click();
+      S.loopA = S.loopB = null;
+      S.selectLoop = S.faster = false;
+      S.bpm = S.piece.bpm;
+      S.countIn = true;
+      $('#countIn').setAttribute('aria-pressed','true');
+      updateLoop();
+      syncHud();
+      seekBeat(0);
+    },
+    playRank: () => play(true),
+    restartTake: () => {
+      if (S.wait) return resetWait(true);
+      seekBeat((S.loopA ?? 0)*S.bpb);
+      return play(true);
+    },
+    prepareQuiz: () => {
+      if (S.playing) pause();
+      if (S.wait) $('#waitExit').click();
+      if (S.exam) $('#examExit').click();
+      window.PitchMeter?.stop();
+      stopPreviews();
+    },
+    stopPreviews,
+    practiceMode: () => S.wait ? '逐音练习' : S.exam ? '抽考 · 无旋律' : window.PitchMeter?.freeKey() ? '独立视唱' : '辅助练习',
+    practiceNotes: () => window.SMF.currentNotes().filter(n =>
+      n.s >= (S.loopA ?? 0)*S.bpb && n.s < loopEnd() &&
+      (!S.wait || n.index >= (S.waitRange?.first ?? 0))),
+    scoringTarget: () => {
+      if (S.wait) return S.waitDone ? null : window.SMF.currentTargetNote();
+      if (!S.playing || S.loading || S.counting) return null;
+      const beat = beatNow() - .06*S.bpm/60;
+      const n = S.notes.find(n => beat>=n.s && beat<n.s+n.d && n.s >= (S.loopA??0)*S.bpb);
+      return n ? {index:n.index,p:n.p,s:n.s,bar:Math.floor(n.s/S.bpb),name:sylOf(n.p)} : null;
     },
     inputNote: (midi, opts) => window._handleWaitInput ? window._handleWaitInput(midi, opts) : false,
     flagBars: bars => {
@@ -2248,18 +2409,33 @@
       piano: (KITS.piano && KITS.piano.list.length) || 0,
       jennifer: (KITS.jennifer && KITS.jennifer.list.length) || 0,
     }),
+    async earPrompt(midi) {
+      stopPreviews();
+      const seq = S.previewSeq;
+      const ctx = ensureCtx();
+      await Promise.all([resumeAudio(ctx), loadKit('piano',[60,midi])]);
+      if (seq !== S.previewSeq || ctx.state !== 'running' || !hasPitches('piano',[60,midi])) return null;
+      const start = ctx.currentTime + .03;
+      emit(60,start,.30,'piano',0,0,S.previews);
+      emit(midi,start+.46,.85,'piano',0,0,S.previews);
+      return { ctx, at:start+.46 };
+    },
     async playMidi(midi, dur = 0.9, voiceOverride = 'piano') {
+      if (window.PitchMeter?.ranking()) return false;
+      const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx);
       const voice = voiceOverride || 'piano';
       await Promise.all(voicesFor(voice).map(v => loadKit(v, [midi])));
-      if (voice === 'jennifer' && !KITS.jennifer.list.length) await loadKit('piano', [midi]);
+      if (voice === 'jennifer' && needsFallback(midi)) await loadKit('piano', [midi]);
       await resumed;
+      if (seq !== S.previewSeq) return false;
       const now = ctx.currentTime;
       S.previews = S.previews.filter(event => event.end > now);
       return emit(midi, now + .01, Math.max(.08, dur), voice, .01, 0, S.previews);
     },
     hold(midi) {
+      if (window.PitchMeter?.ranking()) return {stop(){}};
       const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx), voice = S.voice;
@@ -2274,7 +2450,7 @@
       };
       (async () => {
         await Promise.all(voicesFor(voice).map(v => loadKit(v, [midi])));
-        if (voice === 'jennifer' && !KITS.jennifer.list.length) await loadKit('piano', [midi]);
+        if (voice === 'jennifer' && needsFallback(midi)) await loadKit('piano', [midi]);
         await resumed;
         if (seq !== S.previewSeq) return;
         const now = ctx.currentTime;
@@ -2290,6 +2466,7 @@
         const startLayer = (kit, vocal, level) => {
           if (!kit?.list.length || !(level > 0)) return;
           const pitch = vocal ? pickVocalSample(kit.list, midi) : nearest(kit.list, midi);
+          if (pitch == null) return;
           const rate = 2 ** ((midi - pitch) / 12);
           const ev = PracticeAudio.hold(ctx, vocal ? buses.vocal : buses.piano,
             kit.bufs.get(pitch), rate, level, vocal);
@@ -2303,11 +2480,12 @@
       return { stop: stopAll };
     },
     async note(midi, dur) {
+      if (window.PitchMeter?.ranking()) return false;
       const seq = S.previewSeq;
       const ctx = ensureCtx();
       const resumed = resumeAudio(ctx), voice = S.voice;
       await Promise.all(voicesFor(voice).map(v => loadKit(v, [midi])));
-      if (voice === 'jennifer' && !KITS.jennifer.list.length) await loadKit('piano', [midi]);
+      if (voice === 'jennifer' && needsFallback(midi)) await loadKit('piano', [midi]);
       await resumed;
       if (seq !== S.previewSeq) return false;
       const now = ctx.currentTime;
@@ -2331,14 +2509,25 @@
     document.body.setAttribute('data-kittest', JSON.stringify({ first: a, after: b }));
   }
 
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden && S.playing) pause();
+  });
   boot().then(() => {
-    fillKeys(); wire(); applyScale(); render(); prepareAudio();
+    document.body.classList.remove('booting');
+    fillKeys(); wire(); prepareAudio();
     if (/debug=1/.test(location.search)) debugDump();
     if (/auto=1/.test(location.search)) autoTest();
     if (/kittest=1/.test(location.search)) kitTest();
   })
     .catch(err => {
-      document.body.insertAdjacentHTML('afterbegin',
-        '<pre style="color:#b00;padding:12px;font:12px monospace">载入失败：' + err.message + '</pre>');
+      document.body.classList.remove('booting');
+      const error = document.createElement('div');
+      error.setAttribute('role','alert');
+      error.textContent = '载入失败，请检查曲谱或网络。' + err.message;
+      const retry = document.createElement('button');
+      retry.textContent = '重试';
+      retry.onclick = () => location.reload();
+      error.append(retry);
+      document.body.prepend(error);
     });
 })();

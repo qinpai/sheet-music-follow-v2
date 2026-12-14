@@ -17,6 +17,22 @@ CODEPOINTS = {
 }
 
 
+def name_subset(font) -> None:
+    """保留原作者与许可，给精简版独立的字体名。"""
+    family = "StudyScore"
+    names = {1: family, 3: "StudyScore-Regular-1", 4: family + " Regular",
+             6: family + "-Regular", 16: family}
+    for record in font["name"].names:
+        if record.nameID in names:
+            record.string = names[record.nameID].encode(record.getEncoding())
+    if "CFF " in font:
+        cff = font["CFF "].cff
+        cff.fontNames[0] = names[6]
+        top = cff.topDictIndex[0]
+        top.FamilyName = family
+        top.FullName = names[4]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, nargs="?", default=ROOT / "bravura.otf",
@@ -31,6 +47,7 @@ def main() -> None:
     subsetter = subset.Subsetter(options=options)
     subsetter.populate(unicodes=CODEPOINTS)
     subsetter.subset(font)
+    name_subset(font)
     subset.save_font(font, ROOT / "bravura-subset.otf", options)
 
 

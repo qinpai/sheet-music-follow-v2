@@ -110,6 +110,7 @@
 
   /* PC 键盘映射（白键 A–L/; 对应 C4–E5，黑键 W E T Y U O P 对应升音） */
   var KEY_MAP = {
+    KeyZ: { midi: 55, cap: 'Z' }, KeyX: { midi: 57, cap: 'X' }, KeyC: { midi: 59, cap: 'C' },
     KeyA: { midi: 60, cap: 'A' }, KeyW: { midi: 61, cap: 'W' },
     KeyS: { midi: 62, cap: 'S' }, KeyE: { midi: 63, cap: 'E' },
     KeyD: { midi: 64, cap: 'D' },
@@ -149,7 +150,7 @@
   });
   var range = document.createElement('span');
   range.className = 'kbr';
-  range.textContent = 'C3–B5 · 键盘 A–; / W–P';
+  range.textContent = 'C3–B5 · 键盘 Z X C / A–; / W–P';
   cap.appendChild(hint);
   cap.appendChild(octs);
   cap.appendChild(range);
@@ -288,7 +289,7 @@
     clearTimeout(snapT);
     snapT = setTimeout(snap, 140);
   }, { passive: true });
-  window.addEventListener('resize', function () { layout(false); });
+  window.addEventListener('resize', function () { layout(false); ensureVisible(playEl); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { layout(false); }, 200); });
 
   /* ---------------- 发声 / 音色提示 ---------------- */
@@ -393,7 +394,12 @@
     collapse.textContent = value ? '展开小钢琴' : '收起';
     collapse.setAttribute('aria-expanded', String(!value));
     syncPianoBtn();
-    if (!value) layout(false);
+    if (!value) {
+      layout(false);
+      requestAnimationFrame(function () {
+        if (playEl && !board.hidden) scrollToMidi(+playEl.dataset.midi, false);
+      });
+    }
     else section.classList.remove('scrollable');
     requestAnimationFrame(function () { if (window.SMF && window.SMF.relayout) window.SMF.relayout(); });
   }
@@ -402,7 +408,7 @@
     var savedFold = localStorage.getItem('smf2.fold');
     if (savedFold === '0' || savedFold === '1') userFoldPref = savedFold === '1';
   } catch {}
-  var folded = userFoldPref !== null ? userFoldPref : (window.innerWidth < 768);
+  var folded = userFoldPref !== null ? userFoldPref : document.body.classList.contains('ui-mobile');
   var tempOpened = false;
   fold(folded);
   function toggleFold() {
@@ -415,7 +421,7 @@
   window.SMF_KB = {
     toggle: toggleFold,
     syncMobile(isMobile) {
-      if (isMobile && userFoldPref === null) fold(true);
+      if (!tempOpened && userFoldPref === null) fold(isMobile);
       else syncPianoBtn();
     },
     setTempOpen(open) {
@@ -428,9 +434,23 @@
       }
     }
   };
+  keyEls.get(60).el.tabIndex=0;
   const pressed = new Map(); // code -> { el, handle }
   window.addEventListener('keydown', e => {
-    const info = KEY_MAP[e.code];
+    if (e.defaultPrevented || document.querySelector('[aria-modal=true].open')) return;
+    const key = e.target.closest?.('#kb .key');
+    if (key && ['ArrowLeft','ArrowRight','Home','End'].includes(e.code)) {
+      e.preventDefault();
+      const n = e.code==='Home' ? 48 : e.code==='End' ? 83 :
+        Math.min(83,Math.max(48,+key.dataset.midi+(e.code==='ArrowLeft'?-1:1)));
+      key.tabIndex=-1;
+      const next=keyEls.get(n).el;
+      next.tabIndex=0;
+      next.focus();
+      ensureVisible(next);
+      return;
+    }
+    const info = key && ['Space','Enter'].includes(e.code) ? {midi:+key.dataset.midi} : KEY_MAP[e.code];
     if (!info || e.repeat || pressed.has(e.code) || e.ctrlKey || e.altKey || e.metaKey ||
         e.target.isContentEditable || e.target.closest?.('input,textarea,select')) return;
     const item = keyEls.get(info.midi);
