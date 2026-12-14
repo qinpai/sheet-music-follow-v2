@@ -1288,7 +1288,14 @@
       n._done = true;
       fire(n, S.startCtx + (n.s - S.startBeat) * 60 / S.bpm);
     }
-    if (audioBeat >= S.totalBeats && beatNow() >= S.totalBeats) {
+    const tailReady = () => {
+      if (!window.PitchMeter?.assessing?.()) return audioBeat >= S.totalBeats && beatNow() >= S.totalBeats;
+      const tail = Math.min(6, Math.max(1.5, S.totalBeats * 0.08));
+      const nowBeat = beatNow();
+      if (nowBeat >= S.totalBeats + tail && audioBeat >= S.totalBeats + tail) return true;
+      return nowBeat >= S.totalBeats + 0.45 && audioBeat >= S.totalBeats + 0.45 && !!window.PitchMeter?.tailSilent?.();
+    };
+    if (tailReady()) {
       S.playSeq++;
       S.playing = false;
       S.startBeat = S.totalBeats;
@@ -1304,8 +1311,14 @@
     if (!S.playing) return;
     render();
     if (S.loopB == null && beatNow() >= S.totalBeats && audioBeatNow() >= S.totalBeats) {
-      scheduleTick();
-      return;
+      const assessing = !!window.PitchMeter?.assessing?.();
+      const tail = assessing ? Math.min(6, Math.max(1.5, S.totalBeats * 0.08)) : 0;
+      const done = !assessing || beatNow() >= S.totalBeats + tail ||
+        (beatNow() >= S.totalBeats + 0.45 && !!window.PitchMeter?.tailSilent?.());
+      if (done) {
+        scheduleTick();
+        return;
+      }
     }
     S.raf = requestAnimationFrame(renderTick);
   }

@@ -1,4 +1,4 @@
-const VERSION = '20261214v35';
+const VERSION = '20261214v361';
 const SAMPLE_VERSION = '20261211v16';
 const scope = new URL(self.registration.scope);
 const prefix = 'smf2-' + encodeURIComponent(scope.pathname) + '-';

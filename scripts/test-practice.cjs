@@ -123,7 +123,7 @@ test('10 曲 695 音按原时值和选定速度独唱，评分上下界及请求
     assert.equal(Sight.grade(cents,timing,notes).score,100);
     assert.ok(Sight.validTiming(timing,cents,notes));
     const body={piece:p.no,name:'歌'.repeat(12),consent:true,ticket:'f'.repeat(64),
-      scheme:Sight.version,cents:cents.map(()=>-9600),timing};
+      scheme:Sight.version,extra:0,cents:cents.map(()=>-9600),timing};
     assert.ok(Buffer.byteLength(JSON.stringify(body))<4096);
     for(const bpm of [p.bpm,Math.round(p.bpm*.75)]){
       const track=new Sight.Rhythm();
@@ -159,24 +159,110 @@ test('音分宽容曲线、节奏比例、漏唱、拖长重复音和调高漂�
   for(let i=0;i<240;i++)r.sample(i/60,60,.1,60);
   const held=Sight.grade(cents,r.measure(scope,cents),scope);
   assert.equal(held.hits,1);
-  assert.ok(held.issues.some(x=>x.reason.includes('重新起音')));
-  const rest=[{s:0,d:1},{s:2,d:1}];
+  assert.ok(held.issues.some(x=>x.reason.includes('未确认第二次起音')));
+  const rest=[{s:0,d:1,p:60},{s:2,d:1,p:62}];
   assert.ok(Sight.grade([0,0],[[0,1950],[2000,850]],rest).issues.some(x=>x.reason.includes('休止')));
 });
 
-test('模拟考试只在整段起音一致时校正速度，不能把拖长的同音凭空分开',()=>{
+test('模拟考试支持少量漏唱的速度估计，同时不把拖长同音凭空分开',()=>{
   const notes=Array.from({length:8},(_,s)=>({s,d:1,p:60+s}));
   for(const scale of [.92,1.08]){
     const track=new Sight.Rhythm();
-    for(let i=0;i<480;i++){
+    for(let i=0;i<560;i++){
       const t=i/60;
-      track.sample(t*scale+.04,t%1<.85?60+Math.floor(t):null,t%1<.85 ? .09:0,60);
+      track.sample(t*scale+.04,t%1<.85 && t<8?60+Math.floor(t):null,t%1<.85 && t<8 ? .09:0,60);
     }
     const fitted=track.align(notes);
-    assert.ok(fitted && Math.abs(fitted.scale-scale)<.01);
+    assert.ok(fitted && Math.abs(fitted.scale-scale)<.015);
     assert.equal(Sight.grade(notes.map(()=>0),fitted.measure(notes,notes.map(()=>0)),notes).score,100);
     assert.equal(track.align(notes.slice(1)),null);
   }
+});
+
+test('V3.6 验收：10 曲统一移调不扣分、首尾错音分差 ≤3、中途换调扣分且不折中',()=>{
+  const pieces=JSON.parse(read('data/pieces.json')).pieces;
+  const rows=JSON.parse(read('data/notes.json'));
+  assert.equal(Sight.version,'sight-36');
+  for(const p of pieces){
+    const s=rows[p.id], t=s.map(n=>[n.s*1000,n.d*1000]);
+    const evalRaw=edit=>{
+      const raw=s.map(()=>0);
+      edit(raw);
+      const res=Melody.fromMatched(raw.map((rawDiff,index)=>({index,bar:s[index].bar,rawDiff})),'relative');
+      const cents=s.map((_,i)=>res.notes.find(n=>n.index===i)?.cents??null);
+      return {res,grade:Sight.grade(cents,t,s)};
+    };
+    assert.equal(evalRaw(r=>r.fill(350)).grade.score,100,p.no);
+    const first=evalRaw(r=>{r[0]=r[1]=200;}).grade;
+    const mid=evalRaw(r=>{r[15]=r[16]=200;}).grade;
+    assert.ok(Math.abs(first.score-mid.score)<=3,p.no+': '+first.score+' vs '+mid.score);
+    assert.equal(first.display.melody+first.display.rhythm+first.display.completeness,first.score);
+  }
+  const s8=rows[8], t8=s8.map(n=>[n.s*1000,n.d*1000]);
+  const split=Melody.fromMatched(s8.map((n,index)=>({index,bar:n.bar,rawDiff:index<21?0:200})),'relative');
+  assert.equal(split.offset,0);
+  assert.equal(split.keyChanged,true);
+  const gSplit=Sight.grade(s8.map((_,i)=>split.notes.find(n=>n.index===i).cents),t8,s8);
+  assert.ok(gSplit.score<80 && gSplit.quality.K===0);
+});
+
+test('V3.6 验收：《乃呦乃》42 位置漏唱在 95%–105% 速度下分差 ≤5 且末音不被截断',()=>{
+  const pieces=JSON.parse(read('data/pieces.json')).pieces;
+  const rows=JSON.parse(read('data/notes.json'));
+  const p8=pieces.find(p=>p.id===8), s=rows[8].map((n,index)=>({...n,index})), bps=p8.bpm/60;
+  const tail=Math.max(1.5,p8.beats*.08);
+  function sim(scale,skip){
+    const r=new Sight.Rhythm();
+    for(let j=0;j/60*bps<p8.beats+tail;j++){
+      const t=j/60*bps, u=t/scale;
+      const v=s.find(n=>n.index!==skip && u>=n.s && u<n.s+n.d*.82);
+      r.sample(t,v?v.p+3:null,v?.p?.08:0,p8.bpm);
+    }
+    const m=r.match(s,{allowTempoFit:true});
+    const mel=Melody.fromMatched(m.rawDiffs.map((rawDiff,index)=>rawDiff==null?null:{index,bar:s[index].bar,rawDiff}),'relative');
+    const cents=s.map((_,i)=>mel.notes.find(n=>n.index===i)?.cents??null);
+    const g=Sight.grade(cents,m.timing,s,{extraAttacks:m.extraAttacks,strictTempo:true,uncertainRepeats:m.uncertainRepeats});
+    assert.equal(g.display.melody+g.display.rhythm+g.display.completeness,g.score);
+    return g;
+  }
+  const base=s.map((_,i)=>sim(1,i).score);
+  for(const sc of [.95,.98,1.02,1.05]){
+    const full=sim(sc,-1);
+    assert.equal(full.reachedEnd,true,'scale '+sc);
+    assert.equal(full.score,100,'scale '+sc);
+    for(let i=0;i<s.length;i++){
+      assert.ok(Math.abs(sim(sc,i).score-base[i])<=5,`scale=${sc} skip=${i}`);
+    }
+  }
+});
+
+test('V3.6 验收：同音连唱上限、短唱/抢拍/多唱/掉帧与上屏分项之和一致',()=>{
+  const rows=JSON.parse(read('data/notes.json'));
+  const s=rows[8], c=s.map(()=>0), t=s.map(n=>[n.s*1000,n.d*1000]);
+  assert.equal(Sight.grade(c.map((v,i)=>i===15?null:v),t.map((v,i)=>i===15?null:v),s).score,98);
+  const merge=lim=>{
+    const tm=t.map(x=>x.slice()); let k=0,j=0;
+    for(let i=1;i<s.length;i++){
+      if(s[i].p===s[i-1].p && s[i].s===s[i-1].s+s[i-1].d && j<lim){tm[k][1]+=tm[i][1];tm[i]=null;j++;}
+      else k=i;
+    }
+    return Sight.grade(c,tm,s);
+  };
+  const m8=merge(8), m11=merge(11);
+  assert.ok(m8.score<=81 && m8.confirmed===34);
+  assert.ok(m11.score<=74 && m11.confirmed===31 && m11.confirmed*5<s.length*4);
+  const shortAll=Sight.grade(c,t.map(([a,d])=>[a,Math.round(d*.45)]),s);
+  assert.ok(shortAll.score<95);
+  const extra=Sight.grade(c,t,s,{extraAttacks:4});
+  assert.equal(extra.score,98);
+  // Dropped frames flagged as capture failure
+  const drop=new Sight.Rhythm();
+  for(let j=0;j<600;j++){
+    const b=j/60*1.8;
+    if(b>4 && b<6) continue;
+    drop.sample(b,67,.08,108);
+  }
+  assert.equal(drop.captureQuality(s).ok,false);
 });
 
 test('脚本、字体、曲谱和离线缓存的发布版本一致',()=>{

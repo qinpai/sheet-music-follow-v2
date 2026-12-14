@@ -10,8 +10,10 @@
   const P = {
     active: false, generation: 0, pending: false, scope: [], mode: '',
     needRelease: null, history: null,
-    mock:false, rhythm:new window.SightReading.Rhythm(),
-    accompany:false, usedGuide:false, ticket:null, completed:false, interrupted:false,
+    panel: 'mock', mock: false, mockRate: 1, wasMock: false, wasMockRate: 1,
+    rhythm: new window.SightReading.Rhythm(),
+    accompany: false, usedGuide: false, ticket: null, ticketPromise: null,
+    completed: false, interrupted: false,
     tuning: 'relative', melody: new window.Melody(),
     deviceId: '',
     ctx: null,
@@ -31,6 +33,7 @@
     startedAt: 0,
     everHeardSignal: false,
     lastSignalAt: 0,
+    lastVoiceAt: 0,
     silentFrames: 0,
   };
 
@@ -134,8 +137,9 @@
     P.melody = new window.Melody(P.tuning);
     P.scope = [];
     P.rhythm = new SightReading.Rhythm();
-    P.wasMock=false;
-    for(const item of document.querySelectorAll('#prCheck input'))item.checked=false;
+    P.wasMock = false;
+    P.wasMockRate = 1;
+    for (const item of document.querySelectorAll('#prCheck input')) item.checked = false;
     P.recent.length = 0;
     P.lastAdvanceAt = 0;
     P.completed = false;
@@ -150,43 +154,74 @@
 
   const relative = () => P.tuning === 'relative';
   function shiftLabel(cents) {
-    if (Math.abs(cents)<5) return '接近原调';
-    return (cents>0?'升 ':'降 ') + +(Math.abs(cents)/100).toFixed(1) + ' 个半音';
+    if (Math.abs(cents) < 5) return '接近原调';
+    return (cents > 0 ? '升 ' : '降 ') + +(Math.abs(cents) / 100).toFixed(1) + ' 个半音';
   }
 
-  const assessing=()=>P.mock || !!P.ticket;
+  const assessing = () => P.mock;
   const guideAllowed = () => !window.SMF?.isWaitMode?.() && !window.SMF?.isExam?.() && !assessing();
   const guideEnabled = () => P.accompany && guideAllowed();
-  function syncGuide() {
-    const btn = $('#pitchGuide');
-    if (!btn) return;
-    btn.disabled = !guideAllowed();
-    btn.setAttribute('aria-pressed',String(guideEnabled()));
-    btn.textContent = guideEnabled() ? '唱名伴奏 · 开' : '唱名伴奏 · 关';
-    btn.title = btn.disabled ? '跟弹、抽考和排行挑战不播放唱名' : '开关唱名伴奏，建议戴耳机';
-    $('#pitchMode').disabled = assessing();
-    $('#pitchBar').classList.toggle('assessing',assessing());
-    window.SMF?.refreshTakeHints?.();
-    document.body.classList.toggle('independent-take',assessing());
-    $('#pitchBar').classList.toggle('rank-notice', assessing() || !!P.interrupted);
-    $('#pitchHint').textContent = P.ticket ? '排行挑战中 · 暂停或跳转会退出' :
-      P.mock ? '模拟考试中 · 暂停或跳转会退出' :
-      P.interrupted ? '已退出'+P.interrupted+'，本轮仅供练习' :
-      !guideAllowed() ? '跟弹和抽考不播放唱名' :
-      guideEnabled() ? (relative() && P.melody.offset===null ? '先独唱定调，再跟唱 · 建议戴耳机' : '唱名伴奏已开启 · 建议戴耳机') : '';
+
+  function setPanel(panel) {
+    P.panel = panel === 'practice' ? 'practice' : 'mock';
+    if (P.panel === 'mock' && P.accompany) {
+      P.accompany = false;
+      window.SMF?.refreshGuide?.();
+    }
+    syncGuide();
   }
+
+  function syncGuide() {
+    const wait = !!window.SMF?.isWaitMode?.();
+    const effective = wait ? 'practice' : P.panel;
+    const bar = $('#pitchBar');
+    if (bar) {
+      bar.dataset.panel = effective;
+      bar.dataset.wait = wait ? '1' : '0';
+    }
+    const tabMock = $('#tabMock'), tabGuide = $('#tabGuide');
+    if (tabMock && tabGuide) {
+      tabMock.classList.toggle('on', effective === 'mock');
+      tabMock.setAttribute('aria-selected', String(effective === 'mock'));
+      tabGuide.classList.toggle('on', effective === 'practice');
+      tabGuide.setAttribute('aria-selected', String(effective === 'practice'));
+    }
+    const btn = $('#pitchGuide');
+    if (btn) {
+      btn.disabled = !guideAllowed();
+      btn.setAttribute('aria-pressed', String(guideEnabled()));
+      btn.textContent = guideEnabled() ? '唱名伴奏 · 开' : '唱名伴奏 · 关';
+      btn.title = btn.disabled ? '跟弹、抽考和模考不播放唱名' : '开关唱名伴奏，建议戴耳机';
+    }
+    if ($('#pitchMode')) $('#pitchMode').disabled = assessing();
+    if (bar) bar.classList.toggle('assessing', assessing());
+    window.SMF?.refreshTakeHints?.();
+    document.body.classList.toggle('independent-take', assessing());
+    if (bar) bar.classList.toggle('rank-notice', assessing() || !!P.interrupted);
+    const hint = $('#pitchHint');
+    if (hint) {
+      hint.textContent = P.mock
+        ? (Math.abs(P.mockRate - 1) <= .005 ? '模考中（原速可上榜）· 暂停或跳转会退出' : '模考中 · 暂停或跳转会退出')
+        : P.interrupted ? '已退出模考，本轮仅供练习'
+        : effective === 'mock' ? '纯谱、无伴奏、无实时纠错 · 选原速整曲完成后可提交上榜'
+        : !guideAllowed() ? '跟弹和抽考不播放唱名'
+        : guideEnabled() ? (relative() && P.melody.offset === null ? '先独唱定调，再跟唱 · 建议戴耳机' : '唱名伴奏已开启 · 建议戴耳机') : '';
+    }
+  }
+
   function interruptRank() {
     if (!assessing()) return;
-    P.interrupted = P.mock?'模考':'挑战';
-    P.mock=false;
+    P.interrupted = true;
+    P.mock = false;
     P.ticket = null;
+    P.ticketPromise = null;
     syncGuide();
   }
 
   function guide() {
     const wait = window.SMF?.isWaitMode?.();
     if (!relative()) return '按谱面音高唱，建议戴耳机';
-    if (P.ticket && P.melody.offset===null) return '排行挑战 · 请按谱起唱';
+    if (P.mock && P.melody.offset === null) return '模考 · 请按谱起唱';
     if (P.melody.offset !== null) return '已定调 · ' + shiftLabel(P.melody.offset);
     return wait ? '首音自定，唱稳后推进' : guideEnabled() ? '先唱 3 音，定调后加入伴奏' : '播放后任选起音，按谱唱唱名';
   }
@@ -194,7 +229,9 @@
   function beginRound() {
     interruptRank();
     const old = computeSummary();
-    if (old) P.history = { tuning:P.melody.mode, no: P.lastPieceNo, total: old.total, hit: old.hit, expected: old.expected };
+    if (old && old.captureOk !== false) {
+      P.history = { tuning: P.melody.mode, no: P.lastPieceNo, total: old.total, hit: old.hit, expected: old.expected };
+    }
     resetStats();
     const smf = window.SMF;
     P.lastPieceNo = smf?.pieceInfo()?.no;
@@ -203,38 +240,71 @@
     P.mode = smf?.practiceMode?.() || '辅助练习';
     P.usedGuide = P.active && guideEnabled();
     syncGuide();
-    if (P.active) updateGauge(null,guide(),'','idle');
+    if (P.active) updateGauge(null, guide(), '', 'idle');
   }
 
   function computeSummary() {
-    let rhythm=P.rhythm, result=P.melody.result();
-    // Ranked attempts stay on the fixed original grid. For a steady mock
-    // take, compare pitch against the same tempo-adjusted beats as rhythm.
-    if(P.mock && P.scope.length){
-      const aligned=rhythm.align(P.scope);
-      if(aligned){
-        const fitted=new window.Melody(P.tuning);
-        let i=0;
-        for(const {t,midi} of aligned.frames){
-          if(midi==null)continue;
-          while(i<P.scope.length && t>=(P.scope[i].s+P.scope[i].d)*1000)i++;
-          const n=P.scope[i];
-          if(n && t>=n.s*1000)fitted.record(n,Math.round((midi-n.p)*100));
-        }
-        const adjusted=fitted.result();
-        if(adjusted && adjusted.notes.length===P.scope.length){
-          rhythm=aligned;
-          result=adjusted;
+    const smf = window.SMF;
+    const info = smf?.pieceInfo?.();
+    const isWaitOrSingle = P.mode === '逐音练习' || P.scope.length < 2;
+    let result, timing = null, cents, grade, extraAttacks = 0, uncertainRepeats = [], scale = 1;
+    let captureOk = true, captureReason = '';
+
+    if (isWaitOrSingle) {
+      result = P.melody.result();
+      if (!result) return null;
+      const values = new Map(result.notes.map(n => [n.index, n.cents]));
+      cents = P.scope.map(n => values.get(n.index) ?? null);
+      grade = SightReading.grade(cents, null, P.scope, P.tuning);
+    } else {
+      const matched = P.rhythm.match(P.scope, { allowTempoFit: true });
+      scale = matched.scale || 1;
+      extraAttacks = matched.extraAttacks || 0;
+      uncertainRepeats = matched.uncertainRepeats || [];
+      captureOk = matched.capture.ok && !matched.ambiguous;
+      captureReason = !matched.capture.ok ? matched.capture.reason
+        : matched.ambiguous ? '检测到多种冲突的节拍对齐结果，本次暂不出可排名总分，请按稳定速度重测。' : '';
+
+      const items = [];
+      for (let i = 0; i < P.scope.length; i++) {
+        if (matched.rawDiffs[i] != null && matched.timing[i] != null) {
+          const n = P.scope[i];
+          items.push({
+            index: n.index, p: n.p, s: n.s, d: n.d, bar: n.bar,
+            name: smf?.solfaOf?.(n.p)?.name || midiName(n.p),
+            rawDiff: matched.rawDiffs[i]
+          });
         }
       }
+      result = window.Melody.fromMatched(items, P.tuning);
+      if (!result) {
+        if (!captureOk) {
+          return {
+            captureOk: false, captureReason, notes: [], offset: 0, intervals: [], keyChanged: false,
+            hit: 0, expected: P.scope.length, total: 0, pct: 0, avgAbs: 0, medianBias: 0,
+            byBar: new Map(), weakBars: [], topWeakBars: [], worstBar: null,
+            cents: P.scope.map(() => null), timing: matched.timing, grade: null,
+            rhythmBars: new Map(), extraAttacks, uncertainRepeats, scale
+          };
+        }
+        return null;
+      }
+      const values = new Map(result.notes.map(n => [n.index, n.cents]));
+      cents = P.scope.map(n => values.get(n.index) ?? null);
+      timing = matched.timing;
+      const strictTempo = P.mock && Math.abs(P.mockRate - 1) <= .005 && !!info && P.scope.length === info.noteCount;
+      grade = SightReading.grade(cents, timing, P.scope, {
+        mode: P.tuning, extraAttacks, strictTempo, uncertainRepeats
+      });
+      grade.scale = scale;
     }
-    if (!result) return null;
-    const {notes, offset, intervals} = result;
+
+    const { notes, offset, intervals, keyChanged = false } = result;
     const expected = P.scope.length || notes.length;
     const hit = notes.filter(n => n.ok).length;
     const pct = Math.round(hit * 100 / notes.length);
     const avgAbs = Math.round(notes.reduce((s, n) => s + Math.abs(n.cents), 0) / notes.length);
-    const medianBias = Math.round(median(notes.map(n=>n.cents)));
+    const medianBias = Math.round(median(notes.map(n => n.cents)));
 
     const byBar = new Map();
     for (const n of notes) {
@@ -249,40 +319,79 @@
       b.signedSum += n.cents;
       if (Math.abs(n.cents) > Math.abs(b.worstCents)) b.worstCents = n.cents;
     }
-    const values=new Map(notes.map(n=>[n.index,n.cents]));
-    const cents=P.scope.map(n=>values.get(n.index)??null);
-    const timing=P.mode==='逐音练习'||P.scope.length<2 ? null : rhythm.measure(P.scope,cents);
-    const grade=SightReading.grade(cents,timing,P.scope,P.tuning);
-    grade.scale=rhythm.scale||1;
-    const rhythmBars=new Map();
-    for(const issue of grade.issues||[]){
-      const bar=P.scope[issue.i].bar;
-      if(!rhythmBars.has(bar))rhythmBars.set(bar,issue.reason);
+
+    const rhythmBars = new Map();
+    const barIssuesCount = new Map();
+    for (const issue of grade.issues || []) {
+      const bar = P.scope[issue.i].bar;
+      if (!rhythmBars.has(bar)) rhythmBars.set(bar, issue.reason);
+      barIssuesCount.set(bar, (barIssuesCount.get(bar) || 0) + 1);
     }
+
     const barList = [...byBar.values()].map(b => {
       b.avgAbs = Math.round(b.absSum / b.notes.length);
       b.avgSigned = Math.round(b.signedSum / b.notes.length);
       return b;
     });
+
+    // Rank bars for the first-screen "top 2 weakest bars" highlight.
+    const allBars = [...new Set(P.scope.map(n => n.bar))];
+    const barScores = [];
+    for (const bar of allBars) {
+      const b = byBar.get(bar);
+      const expInBar = P.scope.filter(n => n.bar === bar).length;
+      const missingInBar = expInBar - (b ? b.notes.length : 0);
+      const pitchMiss = b ? b.miss : 0;
+      const rCount = barIssuesCount.get(bar) || 0;
+      const severity = pitchMiss * 3 + missingInBar * 2.5 + rCount * 2 + (b ? Math.abs(b.worstCents) / 200 : 0);
+      if (pitchMiss > 0 || missingInBar > 0 || rCount > 0) {
+        const reason = rhythmBars.get(bar)
+          || (pitchMiss > 0 ? (b.worstCents > 0 ? '偏高' : '偏低') : '有漏唱');
+        barScores.push({ bar, severity, reason });
+      }
+    }
+    barScores.sort((a, b) => b.severity - a.severity || a.bar - b.bar);
+    const topWeakBars = barScores.slice(0, 2);
+
     const weakBars = barList.filter(b => b.miss > 0).map(b => b.bar).sort((a, b) => a - b);
-    const worst = barList.filter(b => b.miss > 0).sort((a, b) => (b.miss - a.miss) || (Math.abs(b.worstCents) - Math.abs(a.worstCents)))[0] || null;
-    for(const bar of rhythmBars.keys())if(!weakBars.includes(bar))weakBars.push(bar);
-    return {notes,offset,intervals,hit,expected,total:notes.length,pct,avgAbs,medianBias,byBar,
-      weakBars,worstBar:worst?.bar??weakBars[0]??null,cents,timing,grade,rhythmBars};
+    for (const bar of rhythmBars.keys()) if (!weakBars.includes(bar)) weakBars.push(bar);
+    weakBars.sort((a, b) => a - b);
+    const worstBar = topWeakBars[0]?.bar ?? weakBars[0] ?? null;
+
+    return {
+      notes, offset, intervals, keyChanged, hit, expected, total: notes.length, pct, avgAbs, medianBias,
+      byBar, weakBars, topWeakBars, worstBar, cents, timing, grade, rhythmBars,
+      extraAttacks, uncertainRepeats, scale, captureOk, captureReason
+    };
   }
 
   function buildAdvice(summary, info, allNotes) {
     const items = [];
     const smf = window.SMF;
+    if (summary.keyChanged) {
+      items.push({
+        kind: 'warn', tag: '中途调高变化',
+        text: '演唱中途出现明显换调，系统已按最早稳定乐句定调并计入调高稳定项扣分。'
+      });
+    }
     const missing = summary.expected - summary.total;
     if (missing > 0) {
-      items.push({ kind: 'warn', tag: '记录不完整',
-        text: '本段还有 ' + missing + ' 音未能判断。请检查输入音量，戴耳机分段重唱。未测音不算错音。' });
+      const repCount = summary.uncertainRepeats?.length || 0;
+      items.push({
+        kind: 'warn', tag: '未确认完成 ' + missing + ' 音',
+        text: repCount
+          ? '其中 ' + repCount + ' 处连续同音未确认第二次起音，其余位置未检测到稳定发声。'
+          : '有 ' + missing + ' 个音未检测到稳定发声，建议从薄弱小节放慢重练。'
+      });
     }
-    for(const [bar,reason] of [...summary.rhythmBars].slice(0,3)){
-      items.push({kind:'warn',tag:'第 '+(bar+1)+' 小节 · '+reason,
-        text:'放慢一遍，按拍唱清每次起音和收音。',
-        action:{label:'单练此节',run:()=>{closeReportModal();smf.loopBar(bar);}}});
+    for (const [bar, reason] of [...summary.rhythmBars].slice(0, 3)) {
+      items.push({
+        kind: 'warn', tag: '第 ' + (bar + 1) + ' 小节 · ' + reason,
+        text: reason === '未确认第二次起音'
+          ? '该小节连续同音未检测到重新起音，请用清晰唱名分开唱出。'
+          : '放慢一遍，按拍唱清每次起音和收音。',
+        action: { label: '从此节重练', run: () => { closeReportModal(); smf.loopBar(bar); } }
+      });
     }
     if (summary.total < 5) {
       items.push({ kind:'info', tag:'样本较少', text:'请连续唱完几个小节再查看趋势。' });
@@ -518,47 +627,74 @@
     }
   }
 
-  function renderGrade(g,timing,info){
-    $('#prScore').textContent=g.score;
-    const box=$('#prBreakdown');
+  function renderGrade(summary, info) {
+    const { grade: g, timing, captureOk, captureReason, topWeakBars } = summary;
+    const box = $('#prBreakdown'), topBox = $('#prTopWeak'), warn = $('#prCaptureWarn');
     box.replaceChildren();
-    const part=(label,score,max)=>{
-      const row=document.createElement('div');
-      row.className='part';
-      const meter=document.createElement('i'),num=document.createElement('strong');
-      meter.style.setProperty('--pct',100*score/max+'%');
-      num.textContent=score.toFixed(1)+' / '+max;
-      row.append(label,meter,num);
-      box.appendChild(row);
-    };
-    if(!timing){
-      $('#prLevel').textContent='音准专项 · 不评节奏和完整性';
-      $('#prDetail').textContent='按有效覆盖和音准折算，不参与综合视唱排名。';
+    if (topBox) topBox.replaceChildren();
+    if (warn) {
+      warn.hidden = captureOk !== false;
+      if (!captureOk && $('#prCaptureText')) $('#prCaptureText').textContent = captureReason;
+    }
+    if (!captureOk || !g) {
+      $('#prScore').textContent = '—';
+      $('#prLevel').textContent = '收音异常 · 暂不出可排名总分';
+      $('#prDetail').textContent = '请检查设备环境后重新模考。';
       return;
     }
-    const independent=P.wasMock || P.completed;
-    const level=g.score>=95?(independent?'非常熟练 · 核对唱名后换曲抽考':'非常熟练 · 试试脱离提示'):
-      g.score>=90?(independent?'熟练 · 巩固薄弱小节':'熟练 · 可独立模考'):
-      g.score>=80?'基本掌握 · 复习薄弱小节':g.score>=70?'尚需巩固 · 单练音程和节奏':
-      g.score>=60?'初步掌握 · 放慢速度跟唱':'建议从逐音练习开始';
-    const full=P.scope.length===info.noteCount;
-    $('#prLevel').textContent=!full?'片段练习 · 仅评价选区':
-      g.valid*5<4*P.scope.length?'记录不完整 · 请先唱完整曲':
-      g.hits*5<4*P.scope.length?'独立起音偏少 · 先分清每个音':
-      P.usedGuide?'伴奏练习 · 试试独立模考':level;
-    part('旋律音准',g.melody,70);
-    part('节奏',g.rhythm,20);
-    part('完整性',g.completeness,10);
-    $('#prDetail').textContent='独立起音 '+g.hits+'/'+P.scope.length+
-      ' · '+(g.scale===1?'设定速度 ':'估计速度 ')+Math.round(100*info.curBpm/info.bpm/g.scale)+'% · '+
-      (g.reachedEnd?'唱至末音':'末音未唱足')+' · 较长中断 '+g.breaks+' 次';
+    $('#prScore').textContent = g.score;
+    const part = (label, score, max) => {
+      const row = document.createElement('div');
+      row.className = 'part';
+      const meter = document.createElement('i'), num = document.createElement('strong');
+      meter.style.setProperty('--pct', Math.min(100, 100 * score / max) + '%');
+      num.textContent = score + ' / ' + max;
+      row.append(label, meter, num);
+      box.appendChild(row);
+    };
+    if (!timing) {
+      $('#prLevel').textContent = '音准专项 · 不评节奏和完整性';
+      $('#prDetail').textContent = '确认完成 ' + g.confirmed + '/' + P.scope.length + ' 音 · 按音准折算，不参与排行榜。';
+      return;
+    }
+    const independent = P.wasMock;
+    const level = g.score >= 95 ? (independent ? '非常熟练 · 核对唱名后换曲抽考' : '非常熟练 · 试试模考') :
+      g.score >= 90 ? (independent ? '熟练 · 巩固薄弱小节' : '熟练 · 可尝试模考') :
+      g.score >= 80 ? '基本掌握 · 复习薄弱小节' : g.score >= 70 ? '尚需巩固 · 单练音程和节奏' :
+      g.score >= 60 ? '初步掌握 · 放慢速度跟唱' : '建议从逐音练习开始';
+    const full = P.scope.length === info.noteCount;
+    $('#prLevel').textContent = !full ? '片段练习 · 仅评价选区' :
+      g.confirmed * 5 < 4 * P.scope.length ? '确认完成音数不足 80% · 仅本地练习参考' :
+      P.usedGuide ? '练习 · 辅助练习不上榜' : level;
+    part('旋律', g.display.melody, 70);
+    part('节奏', g.display.rhythm, 20);
+    part('完整性', g.display.completeness, 10);
+    const speedPct = Math.round(100 * info.curBpm / info.bpm / (g.scale || 1));
+    $('#prDetail').textContent = '确认完成 ' + g.confirmed + '/' + P.scope.length + ' 音 · ' +
+      (Math.abs((g.scale || 1) - 1) < .005 ? '设定速度 ' : '估计速度 ') + speedPct + '% · ' +
+      (g.reachedEnd ? '唱至末音' : '末音未唱足') +
+      (summary.keyChanged ? ' · 中途调高变化' : '') +
+      (g.breaks ? ' · 额外停顿 ' + g.breaks + ' 次' : '') +
+      (g.extraAttacks ? ' · 多唱 ' + g.extraAttacks + ' 音' : '');
+    if (topBox && topWeakBars?.length) {
+      for (const item of topWeakBars) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = '重练第 ' + (item.bar + 1) + ' 小节 · ' + item.reason;
+        b.addEventListener('click', () => {
+          closeReportModal();
+          window.SMF?.loopBar?.(item.bar);
+        });
+        topBox.appendChild(b);
+      }
+    }
   }
 
   function openReportModal(summary, ticket) {
     const dlg = $('#prDialog');
     if (!dlg) return;
     const info = window.SMF?.pieceInfo?.();
-    $('#prAgain').textContent=P.wasMock?'再次模考':'开麦再唱一遍';
+    $('#prAgain').textContent = P.wasMock ? '再次模考' : '开麦再唱一遍';
     const titleEl = $('#prTitle');
     if (titleEl) titleEl.textContent = info ? ('视唱练习报告 · ' + info.no + ' ' + info.title) : '视唱练习报告';
     const emptyEl = $('#prEmpty'), contentEl = $('#prContent');
@@ -573,31 +709,58 @@
     } else {
       if (emptyEl) emptyEl.hidden = true;
       if (contentEl) contentEl.hidden = false;
-      const {cents,timing,grade}=summary;
-      renderGrade(grade,timing,info);
-      if (window.RankBoard) window.RankBoard.report(ticket,info,cents,grade,timing);
-      else {
-        $('#prRank').hidden=true;
-        $('#rankForm').hidden=true;
-        $('#rankEligibility').textContent='排行榜组件未加载，仍可查看本地评分。';
+      const { cents, timing, grade } = summary;
+      renderGrade(summary, info);
+      if (window.RankBoard) {
+        window.RankBoard.report(ticket, info, cents, grade, timing, {
+          extraAttacks: summary.extraAttacks || 0,
+          isMock: P.wasMock,
+          rate: P.wasMockRate,
+          captureOk: summary.captureOk !== false,
+          captureReason: summary.captureReason || '',
+          full: P.scope.length === info.noteCount
+        });
+      } else {
+        $('#prRank').hidden = true;
+        $('#rankForm').hidden = true;
+        $('#rankEligibility').textContent = '排行榜组件未加载，仍可查看本地评分。';
+      }
+      if (!summary.notes.length) {
+        $('#prRing').replaceChildren();
+        $('#prHitSub').textContent = '0 / ' + summary.expected + ' 音';
+        $('#prIntervals').textContent = '';
+        $('#prCoverage').textContent = summary.captureReason || '收音数据不足';
+        $('#prBiasVal').textContent = '—';
+        $('#prBiasSub').textContent = '—';
+        $('#prWeakVal').textContent = '—';
+        $('#prWeakSub').textContent = '—';
+        $('#prCurve').replaceChildren();
+        $('#prHeatmap').replaceChildren();
+        $('#prAdvice').replaceChildren();
+        if ($('#prFlagBtn')) $('#prFlagBtn').hidden = true;
+        if ($('#prLoopWorst')) $('#prLoopWorst').hidden = true;
+        revealReport();
+        return;
       }
       renderRingSvg($('#prRing'), summary.pct);
       $('#prHitSub').textContent = summary.hit + '/' + summary.total + ' 已测命中';
-      const {total, expected, hit} = summary;
+      const { total, expected, hit } = summary;
       const last = P.history;
       const pairs = summary.intervals;
       const tuning = relative() ? '自由起调（' + shiftLabel(summary.offset) + '）' :
-        P.tuning==='octave' ? '原调 · 忽略八度' : '原调 · 严格八度';
+        P.tuning === 'octave' ? '原调 · 忽略八度' : '原调 · 严格八度';
       $('#prIntervals').textContent = relative()
-        ? (pairs.length ? '相邻音程命中 ' + pairs.filter(i=>i.ok).length + '/' + pairs.length +
+        ? (pairs.length ? '相邻音程命中 ' + pairs.filter(i => i.ok).length + '/' + pairs.length +
            ' · 按相邻两音的音高变化判断，未测处不连算。' : '还没有连续测到的相邻音。')
         : '';
-      const practice = P.mode==='逐音练习' ? '逐音练习（按首次稳定发声评分）' : P.mode;
-      const label = ticket ? '排行挑战' : P.wasMock ? '模拟考试' : P.usedGuide ? '伴奏练习' : practice;
-      $('#prCoverage').textContent = tuning + ' · ' + label + ' · 应唱 ' + expected + ' 音 · 有效覆盖 ' + total + '/' + expected +
-        '（' + Math.round(total*100/expected) + '%） · 未测 ' + (expected-total) +
-        ' 音 · 确认命中 ' + hit + '/' + expected + '（' + Math.round(hit*100/expected) + '%）' +
-        (last && last.tuning===P.tuning && last.no===P.lastPieceNo ? ' · 上轮命中 ' + last.hit + '/' + last.expected : '');
+      const practice = P.mode === '逐音练习' ? '逐音练习（按首次稳定发声评分）' : P.mode;
+      const label = P.wasMock
+        ? (Math.abs(P.wasMockRate - 1) <= .005 ? '模考（原速）' : '模考（' + Math.round(P.wasMockRate * 100) + '%）')
+        : P.usedGuide ? '练习' : practice;
+      $('#prCoverage').textContent = tuning + ' · ' + label + ' · 应唱 ' + expected + ' 音 · 确认完成 ' + total + '/' + expected +
+        '（' + Math.round(total * 100 / expected) + '%） · 未确认 ' + (expected - total) +
+        ' 音 · 音准命中 ' + hit + '/' + expected + '（' + Math.round(hit * 100 / expected) + '%）' +
+        (last && last.tuning === P.tuning && last.no === P.lastPieceNo ? ' · 上轮命中 ' + last.hit + '/' + last.expected : '');
       $('#prBiasVal').textContent = summary.avgAbs + '¢';
       $('#prBiasSub').textContent = '偏差中位数 ' + (summary.medianBias>0 ? '+' : '') + summary.medianBias + '¢';
       $('#prWeakVal').textContent = summary.weakBars.length ? (summary.weakBars.length + ' 个小节') : '已测音无超差';
@@ -628,7 +791,7 @@
     window.practiceDialog(dlg,true);
   }
 
-  function showReport(openModal = true, completed = false) {
+  async function showReport(openModal = true, completed = false) {
     if (openModal && P.completed) {
       window.RankBoard?.reopen?.();
       window.SMF?.pause?.();
@@ -636,18 +799,31 @@
       return;
     }
     if (openModal && assessing() && !completed &&
-        !confirm('提前查看报告会退出本次'+(P.mock?'模考':'排行挑战')+'，只保留练习分。确定结束吗？')) return;
+        !confirm('提前查看报告会退出本次模考，只保留本地练习分。确定结束吗？')) return;
+    let ticket = null;
+    if (openModal && completed && P.mock) {
+      if (!P.ticket && P.ticketPromise) {
+        try {
+          ticket = await Promise.race([P.ticketPromise, new Promise(r => setTimeout(() => r(null), 1200))]);
+        } catch { ticket = null; }
+      } else {
+        ticket = P.ticket;
+      }
+    }
     const summary = computeSummary();
     updateInlineSummary(summary);
     if (openModal) {
-      const ticket = completed ? P.ticket : null;
-      P.wasMock=P.mock && completed;
-      P.mock=false;
-      P.completed = (!!ticket || P.wasMock) && !!summary;
+      const wasMock = P.mock && completed;
+      const wasMockRate = P.mockRate;
+      P.wasMock = wasMock;
+      P.wasMockRate = wasMockRate;
+      P.mock = false;
+      P.completed = wasMock && !!summary && summary.captureOk !== false;
       P.ticket = null;
+      P.ticketPromise = null;
       window.SMF?.pause?.();
       stop(true);
-      openReportModal(summary,ticket);
+      openReportModal(summary, wasMock ? ticket : null);
     }
   }
 
@@ -757,13 +933,14 @@
       guideEnabled() ? '定调后自动伴唱' : '按谱唱唱名 · 无旋律伴奏') :
       target ? ('目标 ' + target.name + '（' + midiName(target.p) + '）') : '自由校音';
 
-    const beat=smf?.captureBeat?.();
-    if(beat!=null){
-      let energy=0;
-      const width=Math.min(P.buf.length,Math.round(P.ctx.sampleRate*.012));
-      for(let i=P.buf.length-width;i<P.buf.length;i++)energy+=P.buf[i]*P.buf[i];
-      P.rhythm.sample(beat,res && res.clarity>=.72 ? res.midi : null,Math.sqrt(energy/width),smf.bpm());
+    const beat = smf?.captureBeat?.();
+    if (beat != null) {
+      let energy = 0;
+      const width = Math.min(P.buf.length, Math.round(P.ctx.sampleRate * .012));
+      for (let i = P.buf.length - width; i < P.buf.length; i++) energy += P.buf[i] * P.buf[i];
+      P.rhythm.sample(beat, res && res.clarity >= .72 ? res.midi : null, Math.sqrt(energy / width), smf.bpm(), res ? res.clarity : 0);
     }
+    if (rms >= 0.0025 || (res && res.clarity >= .72)) P.lastVoiceAt = now;
     if (!res || res.clarity < .72) {
       P.melody.hold = null;
       P.melody.anchor = [];
@@ -1030,6 +1207,7 @@
     if (track) {
       track.onended = () => {
         if (stale() || !P.active) return;
+        P.rhythm.interrupted = true;
         stop(true);
         showMicError('麦克风连接已中断（可能因来电、切后台或蓝牙切换），请点「重试」继续', true);
       };
@@ -1095,16 +1273,28 @@
   function init() {
     const btn = $('#micBtn');
     btn.disabled = $('#mMicBtn').disabled = false;
-    $('#mMicBtn span').textContent = '音准';
-    if (btn) btn.addEventListener('click', () => { if (P.active || P.pending) stop(false); else start(); });
-    const mock=$('#mockStart');
-    mock.disabled=false;
-    mock.addEventListener('click',async()=>{
-      $('#moreClose').click();
-      mock.disabled=true;
-      try { await challenge(null,Number($('#mockSpeed').value)); }
-      catch { showMicError('无法开始模考，请检查麦克风和音频设置后重试。'); }
-      finally { mock.disabled=false; }
+    if (btn) btn.addEventListener('click', () => {
+      if (P.active || P.pending) stop(false);
+      else {
+        P.panel = window.SMF?.isWaitMode?.() ? 'practice' : 'mock';
+        start();
+      }
+    });
+    $('#tabMock')?.addEventListener('click', () => setPanel('mock'));
+    $('#tabGuide')?.addEventListener('click', () => setPanel('practice'));
+    const mock = $('#mockStart');
+    if (mock) {
+      mock.disabled = false;
+      mock.addEventListener('click', async () => {
+        mock.disabled = true;
+        try { await startMock(Number($('#mockSpeed').value)); }
+        catch { showMicError('无法开始模考，请检查麦克风和音频设置后重试。'); }
+        finally { mock.disabled = false; }
+      });
+    }
+    $('#prRetest')?.addEventListener('click', () => {
+      closeReportModal();
+      $('#mockStart')?.click();
     });
     const closeBtn = $('#pitchClose');
     if (closeBtn) closeBtn.addEventListener('click', () => stop(false));
@@ -1159,7 +1349,10 @@
     }
     $('#prAgain')?.addEventListener('click', async () => {
       closeReportModal();
-      if(P.wasMock)return $('#mockStart').click();
+      if (P.wasMock) {
+        if ($('#mockSpeed')) $('#mockSpeed').value = String(P.wasMockRate);
+        return $('#mockStart')?.click();
+      }
       await start();
       if (P.active) window.SMF?.restartTake();
     });
@@ -1196,36 +1389,52 @@
 
   window.addEventListener('pagehide', () => stop());
   document.addEventListener('visibilitychange', () => { if (document.hidden && (P.active || P.pending)) stop(); });
-  async function challenge(requestTicket,rate=1) {
-    const smf=window.SMF;
-    P.accompany=false;
-    P.tuning='relative';
-    $('#pitchMode').value=P.tuning;
-    $('#pitchRefBtn').hidden=true;
-    const piece=smf.pieceInfo().no;
-    const pending=start();
-    const generation=P.generation;
-    await pending;
-    if (generation!==P.generation || !P.active) return false;
+  async function startMock(rate = 1) {
+    const smf = window.SMF;
+    P.panel = 'mock';
+    P.accompany = false;
+    P.tuning = 'relative';
+    if ($('#pitchMode')) $('#pitchMode').value = P.tuning;
+    if ($('#pitchRefBtn')) $('#pitchRefBtn').hidden = true;
+    const piece = smf.pieceInfo().no;
+    if (!P.active) {
+      await start();
+    } else {
+      beginRound();
+    }
+    const generation = P.generation;
+    if (!P.active) return false;
     try {
-      if(piece!==smf.pieceInfo().no){stop(false);return false;}
-      const ticket=requestTicket ? await requestTicket() : null;
-      if (generation!==P.generation || !P.active) return false;
-      if(piece!==smf.pieceInfo().no){stop(false);return false;}
-      smf.prepareRank(requestTicket?1:rate);
-      P.mock=!requestTicket;
-      P.ticket=ticket;
+      if (piece !== smf.pieceInfo().no) { stop(false); return false; }
+      smf.prepareRank(rate);
+      P.interrupted = false;
+      P.mock = true;
+      P.mockRate = rate;
+      P.ticket = null;
+      P.ticketPromise = null;
+      P.lastVoiceAt = performance.now();
+      if (Math.abs(rate - 1) <= .005 && window.RankBoard?.requestTicket) {
+        P.ticketPromise = window.RankBoard.requestTicket(piece).then(info => {
+          if (P.generation === generation && P.mock) P.ticket = info;
+          return info;
+        }).catch(() => null);
+      }
       syncGuide();
       await smf.playRank();
       return assessing();
     } catch (error) {
-      if (P.generation===generation) stop(false);
+      if (P.generation === generation) stop(false);
       throw error;
     }
   }
 
-  window.PitchMeter = { beginRound, guideEnabled, interruptRank, challenge,
-    assessing, ranking:()=>!!P.ticket,
-    guideShift:()=>guideEnabled() && P.melody.offset!==null ? P.melody.offset/100 : null,
-    freeKey:()=>P.active && relative(), isActive:()=>P.active, start, stop, yinDetect, showReport, buildAdvice };
+  window.PitchMeter = {
+    beginRound, guideEnabled, interruptRank, startMock, challenge: (_, rate = 1) => startMock(rate),
+    setPanel, syncGuide,
+    assessing, ranking: () => P.mock && Math.abs(P.mockRate - 1) <= .005,
+    tailSilent: () => performance.now() - P.lastVoiceAt >= 420,
+    guideShift: () => guideEnabled() && P.melody.offset !== null ? P.melody.offset / 100 : null,
+    freeKey: () => P.active && relative(), isActive: () => P.active,
+    start, stop, yinDetect, showReport, buildAdvice
+  };
 })();

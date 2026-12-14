@@ -50,9 +50,10 @@ async function verify(browser, base) {
     const tracksEnded = () => page.evaluate(()=>signals.every(s=>s.stream.getTracks().every(t=>t.readyState==='ended')));
     assert.ok(await tracksEnded());
 
-    // Play a +3 semitone melody with one wrong note, then silence.
+    // Play a +3 semitone melody with one wrong note (properly articulated), then silence.
     await page.click('#micBtn');
     await page.waitForFunction(()=>PitchMeter.freeKey());
+    await page.click('#tabGuide');
     await page.evaluate(async()=>{
       const ctx=SMF.ensure(), notes=SMF.currentNotes(), sec=60/SMF.bpm();
       const osc=ctx.createOscillator(), gain=ctx.createGain();
@@ -66,7 +67,10 @@ async function verify(browser, base) {
       }
       const start=ctx.currentTime;
       for (const n of notes.slice(0,9)) {
-        osc.frequency.setValueAtTime(440*2**((n.p+3+(n.index===5?2:0)-69)/12),start+n.s*sec);
+        const at=start+n.s*sec;
+        osc.frequency.setValueAtTime(440*2**((n.p+3+(n.index===5?2:0)-69)/12),at);
+        gain.gain.setValueAtTime(.11,at);
+        gain.gain.setValueAtTime(0,at+n.d*sec-.062);
       }
       osc.start(start);
       osc.stop(start+notes[9].s*sec-.05);
@@ -78,7 +82,7 @@ async function verify(browser, base) {
     const coverage=await page.innerText('#prCoverage');
     const intervals=await page.innerText('#prIntervals');
     assert.ok(coverage,await page.innerText('#prDialog'));
-    assert.match(coverage,/自由起调（升 3 个半音）.*有效覆盖 9\/42.*确认命中 8\/42/);
+    assert.match(coverage,/自由起调（升 3 个半音）.*确认完成 9\/42.*音准命中 8\/42/);
     assert.match(intervals,/音程命中 6\/8/);
     assert.equal(await page.evaluate(()=>window.buffers),0,'unexpected melody or reference note');
     assert.ok(await tracksEnded());

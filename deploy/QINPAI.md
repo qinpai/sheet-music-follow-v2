@@ -1,8 +1,8 @@
-# 五线谱跟弹 V3.5｜从 qinpai 仓库部署排行榜
+# 五线谱跟弹 V3.6.1｜从 qinpai 仓库部署排行榜
 
-**给服务器负责人或 Agent**　请从 [qinpai/sheet-music-follow-v2](https://github.com/qinpai/sheet-music-follow-v2) 的 `main` 分支部署五线谱跟弹及综合视唱排行榜。沿用当前五线谱网站的 HTTPS 域名和访问路径。代码和安装脚本均在仓库里。直接从仓库更新，保留站点原路径、数据卷和签名密钥。完成后按第 4 节回报。
+**给服务器负责人或 Agent**　请从 [qinpai/sheet-music-follow-v2](https://github.com/qinpai/sheet-music-follow-v2) 的 `main` 分支部署五线谱跟弹及视唱排行榜。沿用当前五线谱网站的 HTTPS 域名和访问路径。代码和安装脚本均在仓库里。直接从仓库更新，保留站点原路径、数据卷和签名密钥。完成后按第 4 节回报。
 
-**升级影响**　V3.5 只提供综合视唱榜，采用旋律 70、节奏 20、完整性 10 的百分制。原音准成绩缺少起音与时值数据，无法换算。新服务自动在原 SQLite 库创建独立的 `sight_best` 和 `sight_tickets` 表，首次升级后新榜为空属于正常情况。旧分不再展示，按原 30 天期限清理，旧票据 15 分钟过期。不要为清榜删除数据库。
+**升级影响**　V3.6.1 使用新评分版本 `sight-36`（旋律 70、节奏 20、完整性 10，DP 顺序对齐与整曲单调定调，主界面直达排行榜，原速模考结束后自愿提交上榜）。旧版 V3.4/V3.5 成绩缺少重算所需的逐音证据，无法换算或导入新榜。新服务自动在原 SQLite 库创建独立的 `sight36_best` 和 `sight36_tickets` 表，首次升级后新榜为空属于正常情况。旧分不再展示，保留撤回与原 30 天到期清理，旧票据 15 分钟过期。不要为清榜删除数据库。
 
 ## 1. 先确认现场
 
@@ -17,7 +17,7 @@
 **首次部署或旧站没有 Git 工作区**　保留旧目录，克隆到新的私有目录。
 
 ```sh
-git clone --branch main --single-branch https://github.com/qinpai/sheet-music-follow-v2.git smf-practice-v35 && cd smf-practice-v35
+git clone --branch main --single-branch https://github.com/qinpai/sheet-music-follow-v2.git smf-practice-v36 && cd smf-practice-v36
 ```
 
 **已有仓库升级**　进入原仓库根目录，先检查当前分支、远端和工作区。
@@ -35,7 +35,7 @@ git log -1 --format='%H %s'
 git pull --ff-only origin main
 ```
 
-**核对新版本**　应看到本次实际提交号和 V3.5 版本标记。运行时文件、前端与服务端须来自同一次检出。
+**核对新版本**　应看到本次实际提交号和 V3.6.1 版本标记。运行时文件、前端与服务端须来自同一次检出。
 
 ```sh
 (
@@ -44,9 +44,9 @@ git pull --ff-only origin main
   for f in .dockerignore index.html ranking.js intonation.js scoring.js server/ranking.cjs deploy/Dockerfile deploy/compose.yaml deploy/install.sh deploy/check.sh; do
     test -s "$f" || { echo "缺少 $f"; exit 1; }
   done
-  grep -Fq 'scoring.js?v=20261214v35' index.html
-  grep -Fq 'sight-35' scoring.js
-  echo 'V3.5 前端标记和关键文件检查通过'
+  grep -Fq 'scoring.js?v=20261214v361' index.html
+  grep -Fq 'sight-36' scoring.js
+  echo 'V3.6.1 前端标记和关键文件检查通过'
 )
 ```
 
@@ -80,8 +80,8 @@ docker compose -f deploy/compose.yaml ps
 sh deploy/check.sh "$SITE"
 ```
 
-- 预期服务 `music` 为 healthy，本机与公网检查均输出 `OK: V3.5 page, scoring.js, ranking.js and composite board. No scores posted.`。检查应用目录下的 `api/rank/board?piece=08`，响应应含 `"scheme":"sight-35"` 和 `rows` 数组。关闭旧标签页，核对资源版本 `20261214v35`。再用外网手机打开「功能 → 排行榜与挑战」，确认可读榜，空榜也正常。复查同站其他业务。
-- 上述检查只能证明页面、脚本和读榜可用。写入与撤回应由自愿参与者操作。点击「开麦挑战本曲」，原速无伴奏唱完整曲，音高和独立起音均覆盖至少 80% 后，本人填写昵称并勾选同意后提交。可用专门测试身份验证刷新和撤回。请勿代用户同意或自动向正式榜提交测试分。
+- 预期服务 `music` 为 healthy，本机与公网检查均输出 `OK: V3.6.1 page, scoring.js, ranking.js and sight-36 board. No scores posted.`。检查应用目录下的 `api/rank/board?piece=08`，响应应含 `"scheme":"sight-36"` 和 `rows` 数组。关闭旧标签页，核对资源版本 `20261214v361`。再用外网手机直接点击主界面顶栏的「🏆 排行榜」，确认可读榜，空榜也正常。复查同站其他业务。
+- 上述检查只能证明页面、脚本和读榜可用。写入与撤回应由自愿参与者操作。在主界面点「模拟考试」选择「模考 → 原速（可上榜）→ 开始模考」，无伴奏唱完整曲，确认完成音符覆盖至少 80% 后，在报告页由本人填写昵称并勾选同意后提交。可用专门测试身份验证刷新和撤回。请勿代用户同意或自动向正式榜提交测试分。
 - 遇到 502 检查网关到容器的连通性。读榜成功但开局 403 时核对真实 Origin 和 Cookie。日志可用 `docker compose -f deploy/compose.yaml logs --tail 80 music` 查看。
 - 切换失败时恢复旧路由及原程序，校验后重载并复测。如果覆盖了旧容器，进入留存的旧版目录，或在原仓库用 `git worktree add --detach ../smf-rollback 原提交号` 检出升级前的提交并进入该目录。按原网址与端口重新执行安装及旧版验收脚本。回滚可能重新展示尚未过期的旧版音准成绩。保留 `smf-practice-scores` 卷及其中的 `best.sqlite`、`best.sqlite.key`，不要执行 `down -v`。
 - **请回报** 实际上线网址、qinpai 提交号、容器状态、本机和公网检查结果、写入与撤回是否实测、其他页面是否正常、备份位置和回滚办法。未验证项请明确标注，不要发送用户数据、Cookie 或密钥。

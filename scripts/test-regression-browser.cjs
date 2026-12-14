@@ -101,7 +101,11 @@ async function main(){
     const requests=[];
     exam.on('request',r=>{if(r.url().includes('api/rank/'))requests.push(r.url());});
     await exam.goto(url);await ready(exam);
-    await exam.tap('#mMoreBtn');
+    // Settings menu no longer has redundant mock or leaderboard controls.
+    assert.equal(await exam.locator('#moreMenu #mockStart, #moreMenu #rankOpen').count(),0);
+    assert.ok(await exam.isVisible('#mRankBtn'));
+    await exam.tap('#mMicBtn');
+    await exam.waitForFunction(()=>PitchMeter.isActive());
     await exam.selectOption('#mockSpeed','.75');
     await exam.tap('#mockStart');
     await exam.waitForFunction(()=>PitchMeter.assessing());
@@ -112,14 +116,16 @@ async function main(){
     assert.ok(await exam.isVisible('#pitchHint'));
     await exam.tap('#mPlay');
     assert.match(await exam.innerText('#pitchHint'),/退出模考/);
+    await exam.tap('#tabGuide');
     assert.ok(await exam.isVisible('#pitchGuide'));
     assert.deepEqual(requests,[]);
     await exam.close();
-    console.log('PASS: local mock at 75%, no hints, no API calls, pause exits');
+    console.log('PASS: local mock at 75%, no hints, no API calls, pause exits, unified UI');
 
     const m=await page(true);
     await m.goto(url);await ready(m);
     await m.tap('#mMicBtn');await m.waitForFunction(()=>PitchMeter.isActive());
+    await m.tap('#tabGuide');
     await m.selectOption('#pitchMode','octave');
     await m.tap('#mPianoBtn');await m.tap('#mMoreBtn');await m.tap('#waitBtn');
     for(const [width,height] of [[568,270],[568,320],[390,355]]){
@@ -166,7 +172,9 @@ async function main(){
     console.log('PASS: keyboard load orders, key persistence, sync reset');
     const q=await page();
     await q.goto(url);await ready(q);
+    assert.ok(await q.isVisible('#rankOpen'));
     await q.click('#micBtn');await q.waitForFunction(()=>PitchMeter.freeKey());
+    await q.click('#tabGuide');
     await q.click('#pitchGuide');
     await q.evaluate(()=>{
       if(document.querySelector('#countIn').getAttribute('aria-pressed')==='true')document.querySelector('#countIn').click();
