@@ -243,6 +243,13 @@
     if (P.active) updateGauge(null, guide(), '', 'idle');
   }
 
+  // A loop can include every attack but stop midway through a tied final note.
+  function isFullPiece(info) {
+    if (!info || P.scope.length !== info.noteCount) return false;
+    const notes = window.SMF.notesOf(info.no);
+    return P.scope.every((n, i) => n.s === notes[i].s && n.d === notes[i].d);
+  }
+
   function computeSummary() {
     const smf = window.SMF;
     const info = smf?.pieceInfo?.();
@@ -292,7 +299,7 @@
       const values = new Map(result.notes.map(n => [n.index, n.cents]));
       cents = P.scope.map(n => values.get(n.index) ?? null);
       timing = matched.timing;
-      const strictTempo = P.mock && Math.abs(P.mockRate - 1) <= .005 && !!info && P.scope.length === info.noteCount;
+      const strictTempo = P.mock && Math.abs(P.mockRate - 1) <= .005 && isFullPiece(info);
       grade = SightReading.grade(cents, timing, P.scope, {
         mode: P.tuning, extraAttacks, strictTempo, uncertainRepeats
       });
@@ -662,7 +669,7 @@
       g.score >= 90 ? (independent ? '熟练 · 巩固薄弱小节' : '熟练 · 可尝试模考') :
       g.score >= 80 ? '基本掌握 · 复习薄弱小节' : g.score >= 70 ? '尚需巩固 · 单练音程和节奏' :
       g.score >= 60 ? '初步掌握 · 放慢速度跟唱' : '建议从逐音练习开始';
-    const full = P.scope.length === info.noteCount;
+    const full = isFullPiece(info);
     $('#prLevel').textContent = !full ? '片段练习 · 仅评价选区' :
       g.confirmed * 5 < 4 * P.scope.length ? '确认完成音数不足 80% · 仅本地练习参考' :
       P.usedGuide ? '练习 · 辅助练习不上榜' : level;
@@ -718,7 +725,7 @@
           rate: P.wasMockRate,
           captureOk: summary.captureOk !== false,
           captureReason: summary.captureReason || '',
-          full: P.scope.length === info.noteCount
+          full: isFullPiece(info)
         });
       } else {
         $('#prRank').hidden = true;

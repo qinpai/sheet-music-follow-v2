@@ -1,4 +1,6 @@
-# 给服务器维护者及其 Agent · 五线谱跟弹 V3.6.1
+# 给服务器维护者及其 Agent · 五线谱跟弹 V3.6.2
+
+从 V3.6.1 升级时，第 03、32 首的谱库有变更。请同步更新服务端和网页的两份 JSON 数据文件，保留原有成绩库和签名密钥。第 03 首的起音次数由 67 改为 65。
 
 ## 从 V3.4 / V3.5 升级
 
@@ -6,7 +8,7 @@
 
 新前端校验榜单的 `scheme=sight-36`。新服务拒绝旧版 `sight-35` 提交与票据。升级后关闭旧标签页，核对页面、scoring.js 和读榜返回的 `sight-36` 标记，再由本人自愿测试原速独立模考提交及撤回。
 
-## 从仓库获取 V3.6.1
+## 从仓库获取 V3.6.2
 
 在 Web 根目录外操作。以下两种方式任选一种，在同一个终端逐段执行，遇到失败先停下排查。先核对现有应用的 HTTPS 目录和宿主机端口，备份站点配置、数据库和密钥。确认项目 `smf-practice`、数据卷 `smf-practice-scores` 属于本站。同名项目升级时，重新构建会替换正在运行的容器。
 
@@ -31,7 +33,7 @@ git log -1 --format='%H %s'
 git pull --ff-only origin main
 ```
 
-**核对新版本**　应看到本次实际提交号和 V3.6.1 版本标记。运行时文件、前端与服务端须来自同一次检出。
+**核对新版本**　应看到本次实际提交号和 V3.6.2 版本标记。运行时文件、前端与服务端须来自同一次检出。
 
 ```sh
 (
@@ -40,9 +42,9 @@ git pull --ff-only origin main
   for f in .dockerignore index.html ranking.js intonation.js scoring.js server/ranking.cjs deploy/Dockerfile deploy/compose.yaml deploy/install.sh deploy/check.sh; do
     test -s "$f" || { echo "缺少 $f"; exit 1; }
   done
-  grep -Fq 'scoring.js?v=20261214v361' index.html
+  grep -Fq 'scoring.js?v=20261220v362' index.html
   grep -Fq 'sight-36' scoring.js
-  echo 'V3.6.1 前端标记和关键文件检查通过'
+  echo 'V3.6.2 前端标记和关键文件检查通过'
 )
 ```
 
@@ -73,7 +75,7 @@ docker compose -f deploy/compose.yaml ps
 sh deploy/check.sh "$SITE"
 ```
 
-预期服务 `music` 为 healthy，检查输出 `OK: V3.6.1 page, scoring.js, ranking.js and sight-36 board. No scores posted.`。该检查只读，覆盖首页、评分脚本、榜单脚本和 `sight-36` 标记。正式榜由本人自愿验证提交和撤回。若出现故障，恢复旧站路由和原程序。若容器已被替换，使用旧目录或在原仓库执行 `git worktree add --detach ../smf-rollback 原提交号`，进入旧版目录按原网址和端口重新运行安装脚本，并用旧版检查脚本复测。保留数据卷与签名密钥。若只有静态托管，无后端进程或反向代理权限，请如实说明未启用排行榜，保留本地功能。不要将预览模式当成生产服务。
+预期服务 `music` 为 healthy，检查输出 `OK: V3.6.2 page, scoring.js, ranking.js and sight-36 board. No scores posted.`。该检查只读，覆盖首页、评分脚本、榜单脚本和 `sight-36` 标记。正式榜由本人自愿验证提交和撤回。若出现故障，恢复旧站路由和原程序。若容器已被替换，使用旧目录或在原仓库执行 `git worktree add --detach ../smf-rollback 原提交号`，进入旧版目录按原网址和端口重新运行安装脚本，并用旧版检查脚本复测。保留数据卷与签名密钥。若只有静态托管，无后端进程或反向代理权限，请如实说明未启用排行榜，保留本地功能。不要将预览模式当成生产服务。
 
 ## 代理约定和可选方案
 
@@ -81,7 +83,7 @@ sh deploy/check.sh "$SITE"
 - 反代必须**覆盖** `X-Real-IP`，使用可信的客户端地址，切勿原样透传浏览器提供的 IP 请求头。若前面有 CDN，只信任实际代理出口。保持同源 HTTPS，保留 Origin、Cookie、Set-Cookie、X-Practice。接口不可缓存或写请求体日志。不要让公网绕开代理直达 Node。
 - 如果没有 Docker，使用支持 node:sqlite 的 Node.js，已在 22.14 测试，无 npm 运行依赖。创建仅服务用户可写的私有持久目录，在应用目录外设置 `SMF_DB=/var/lib/smf/best.sqlite`，设置 `SMF_ORIGIN=https://music.example.org`（仅协议和主机，非默认端口保留，不含子路径或尾斜杠），由进程管理器常驻运行 `node server/ranking.cjs`，可用 `PORT` 改默认 8787。不要设置 SMF_CONTAINER。首次启动在库旁生成 .key 文件，备份和升级须保留。
 - 发布前可执行 `SMF_CHECK_ONLY=1 sh deploy/install.sh https://music.example.org/` 只校验 Compose 并输出代理片段。安装脚本将主机名转小写、移除默认端口 443，保留其他合法端口和原始路径大小写。测试环境可用 `node server/ranking.cjs --preview`，仅本机、内存库，访问 http://127.0.0.1:8787/。
-- 旧缓存处理：对首页和 sw.js 使用重新验证，避免 CDN 忽略资源版本参数，不缓存 /api/rank/。更新后关闭所有旧页面再打开，检查版本 20261214v361。客户端临时强制手机布局可追加 ?ui=mobile。
+- 旧缓存处理：对首页和 sw.js 使用重新验证，避免 CDN 忽略资源版本参数，不缓存 /api/rank/。更新后关闭所有旧页面再打开，检查版本 20261220v362。客户端临时强制手机布局可追加 ?ui=mobile。
 - 旧版站点兼容与业务确认：保留原曲目，现当代及出处不详曲目的公开授权仍需站点负责人核实。上线前确认公开昵称规则、用户撤回渠道和日志/备份保留周期。
 
 ## 接口已经内置

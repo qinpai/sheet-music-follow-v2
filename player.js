@@ -234,7 +234,15 @@
     });
   }
   const isSheet = () => S.view === 'sheet';
+  const loopStart = () => S.loopB == null ? 0 : S.loopA * S.bpb;
   const loopEnd = () => S.loopB == null ? S.totalBeats : Math.min(S.totalBeats, (S.loopB+1)*S.bpb);
+
+  // A sustained note has one attack. Only its visible or selected portion is clipped.
+  function noteSegment(note, start, end) {
+    const s = Math.max(note.s, start);
+    const d = Math.min(note.s + note.d, end) - s;
+    return { ...note, s, d, bar: Math.floor(s / S.bpb) };
+  }
 
   function beamGroups(notes) {
     const groups = [];
@@ -255,9 +263,9 @@
   }
 
   const REST_DURATIONS = [4, 2, 1, .5, .25];
-  function restsInBar(bar, previous) {
+  function restsInBar(bar) {
     const rests = [];
-    let at = previous ? Math.max(bar.start, previous.s + previous.d) : bar.start;
+    let at = bar.start;
     for (const n of [...bar.notes, { s: bar.end, d: 0 }]) {
       while (at < n.s - .001) {
         const index = REST_DURATIONS.findIndex(d => d <= n.s - at + .001);
@@ -295,17 +303,17 @@
     const totalBeats = cfg.totalBeats, bpb = cfg.bpb, allNotes = cfg.notes;
     const count = Math.ceil(totalBeats / bpb);
     const perRow = cfg.perRow || (sheet ? (window.innerWidth < 640 ? 2 : 4) : Math.max(1, count));
-    let previous;
     const measures = Array.from({length: count}, (_, i) => {
       const start = i * bpb, end = Math.min(start + bpb, totalBeats);
-      const notes = allNotes.filter(n => n.s >= start && n.s < end);
+      const notes = allNotes.filter(n => n.s + n.d > start && n.s < end).map(n => ({
+        ...noteSegment(n, start, end), tieIn: n.s < start, tieOut: n.s + n.d > end,
+      }));
       const bar = { i, start, end, notes, groups: beamGroups(notes) };
-      bar.rests = restsInBar(bar, previous);
+      bar.rests = restsInBar(bar);
       if (sheet) {
         bar.slots = opticalSlots(bar);
         bar.slotWidth = bar.slots.reduce((sum, slot) => sum + slot.width, 0);
       }
-      if (notes.length) previous = notes[notes.length - 1];
       return bar;
     });
     for (let i = 0; i < count; i += perRow) {
@@ -460,7 +468,10 @@
       } else {
         add('line',{x1:x,x2:x,y1:STAFF_TOP,y2:Y_BOTTOM,class:'bar'});
       }
-      bar.notes.forEach(n => { geo[n.index]={i:n.index,x:position(bar,n.s),y:yOf(n.p),s:n.s,d:n.d,up:null}; });
+      bar.notes.forEach(n => {
+        n.pos = {i:n.index,x:position(bar,n.s),y:yOf(n.p),s:n.s,d:n.d,up:null};
+        if (!n.tieIn) geo[n.index] = n.pos;
+      });
     }
     const cursorAnchor = document.createElementNS(NS,'g');
     g.appendChild(cursorAnchor);
@@ -472,7 +483,7 @@
 
     // 符头 / 加线 / 变音记号 / 附点
     eachNote((n, i) => {
-      const gx = geo[i].x, gy = geo[i].y;
+      const gx = n.pos.x, gy = n.pos.y;
       const d = diatonic(n.p);
       for (let k = 28; k >= d; k -= 2)
         add('line', { x1: gx - 13, y1: Y_BOTTOM - (k - D_E4) * (SP / 2), x2: gx + 13, y2: Y_BOTTOM - (k - D_E4) * (SP / 2), class: 'ledger', 'data-i': i });
@@ -503,21 +514,21 @@
     const BEAM_GAP = 5.4;   // 两层符杠之间的距离
     row.bars.flatMap(bar => bar.groups).forEach(grp => {
       const gi = grp[0].index;
-      const ys = grp.map(n => geo[n.index].y);
+      const ys = grp.map(n => n.pos.y);
       const high = Math.min(...ys), low = Math.max(...ys);
       const up = low - MID_Y > MID_Y - high;
       const minStem = (grp.some(n => n.d <= .26) ? 3.8 : 3.5) * SP;
       const ty = up ? high - minStem : low + minStem;
       const ty2 = up ? ty + BEAM_GAP : ty - BEAM_GAP;
       grp.forEach(n => {
-        const gg = geo[n.index];
+        const gg = n.pos;
         gg.up = up;
         add('line', { x1: stemX(gg, up), y1: gg.y + (up ? -3 : 3), x2: stemX(gg, up), y2: ty,
           class: 'stem', 'data-i': n.index });
         beamOf[n.index] = gi;
       });
       for (let k = 0; k + 1 < grp.length; k++) {
-        const a = geo[grp[k].index], b = geo[grp[k + 1].index];
+        const a = grp[k].pos, b = grp[k + 1].pos;
         add('path', { d: 'M' + stemX(a, up) + ' ' + ty + ' L' + stemX(b, up) + ' ' + ty, class: 'beam', 'data-beam': gi, 'data-i': a.i });
         if (grp[k].d <= .26 && grp[k + 1].d <= .26) {
           add('path', { d: 'M' + stemX(a, up) + ' ' + ty2 + ' L' + stemX(b, up) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': a.i });
@@ -529,7 +540,7 @@
         const left16 = k > 0 && grp[k - 1].d <= .26;
         const right16 = k + 1 < grp.length && grp[k + 1].d <= .26;
         if (!left16 && !right16) {
-          const sx = stemX(geo[grp[k].index], up);
+          const sx = stemX(grp[k].pos, up);
           const dir = k === 0 ? 1 : -1;
           add('path', { d: 'M' + sx + ' ' + ty2 + ' L' + (sx + dir * 12) + ' ' + ty2, class: 'beam', 'data-beam': gi, 'data-i': grp[k].index });
         }
@@ -538,7 +549,7 @@
 
     // 单音符的符干与符尾（全音符 d>=3.9 不画符干）
     eachNote((n, i) => {
-      const gg = geo[i];
+      const gg = n.pos;
       if (gg.up !== null || n.d >= 3.9) return;
       const up = gg.y > MID_Y + 0.1;
       gg.up = up;
@@ -551,21 +562,35 @@
       }
     });
 
+    // Tied heads share a playback index, even when a line break splits the curve.
+    function tie(n, left, right) {
+      const side = n.pos.up ? 1 : -1;
+      const y = n.pos.y + side * 9;
+      const arch = side * Math.min(22, (right - left) * .24);
+      const mid = (left + right) / 2;
+      add('path', { class: 'tie', 'data-i': n.index, fill: '#111',
+        d: `M${left} ${y} Q${mid} ${y+arch} ${right} ${y} Q${mid} ${y+arch+side*4} ${left} ${y}Z` });
+    }
+    notes.forEach((n, i) => {
+      if (n.tieIn && i === 0) tie(n, row.startX - 6, n.pos.x - 3);
+      if (n.tieOut) tie(n, n.pos.x + 3, (notes[i+1]?.pos.x ?? row.endX) - 3);
+    });
     for (const bar of row.bars) {
       for (const { b, glyph } of bar.rests) {
         add('text',{x:position(bar,b),y:glyph === '\uE4E3' ? MID_Y - SP : MID_Y,class:'rest'},glyph);
       }
     }
-    let bottom = Math.max(Y_BOTTOM,...notes.map(n => geo[n.index].y+7));
-    for(const el of g.querySelectorAll('.ledger,.stem,.beam,.flag')) {
+    let bottom = Math.max(Y_BOTTOM,...notes.map(n => n.pos.y+7));
+    for(const el of g.querySelectorAll('.ledger,.stem,.beam,.flag,.tie')) {
       const box = el.getBBox();
       if (box.height > 0) bottom = Math.max(bottom,box.y+box.height+(el.matches('.beam') ? 2.5 : 1));
     }
     const lyrY = Math.max(Y_BOTTOM+52, bottom+32);
     // 唱名（15px 放大字体 + 配套八度点间距）
     eachNote((n, i) => {
+      if (n.tieIn) return;
       const sf = solfaFor(n.p);
-      const cx = geo[i].x;
+      const cx = n.pos.x;
       add('text', { x: cx, y: lyrY, class: 'lyr', 'data-i': i }, sf.name);
       const cnt = Math.min(2, Math.abs(sf.oct));
       for (let k = 0; k < cnt; k++) {
@@ -587,11 +612,11 @@
         bar.edgeR = add('line',{x1:ax+aw-1,x2:ax+aw-1,y1:STAFF_TOP-14,y2:cutY,class:'loop-edge',visibility:'hidden'});
       });
       // Limit each touch area to the midpoint between adjacent score events.
-      if (sheet) notes.forEach(({index},i) => {
-        const {x,y} = geo[index];
-        const left = i ? Math.max(x-26,(x+geo[notes[i-1].index].x)/2) : x-26;
-        const right = i+1<notes.length ? Math.min(x+26,(x+geo[notes[i+1].index].x)/2) : x+26;
-        add('rect',{x:left,y:y-26,width:right-left,height:52,class:'note-hit','data-i':index});
+      if (sheet) notes.forEach(({index,pos,s},i) => {
+        const {x,y} = pos;
+        const left = i ? Math.max(x-26,(x+notes[i-1].pos.x)/2) : x-26;
+        const right = i+1<notes.length ? Math.min(x+26,(x+notes[i+1].pos.x)/2) : x+26;
+        add('rect',{x:left,y:y-26,width:right-left,height:52,class:'note-hit','data-i':index,'data-beat':s});
       });
       row.labels = [...g.querySelectorAll('.lyr,.od')];
       if (sheet) {
@@ -780,7 +805,7 @@
     if (!isSheet() || !document.body.classList.contains('ui-mobile')) return;
     const wrap = $('#wrap');
     if (wrap.clientHeight >= 150) return;
-    const note = $('#score .nh.on');
+    const note = S.followRow?.el.querySelector('.nh.on') || $('#score .nh.on');
     if (!note) return;
     const box = note.getBoundingClientRect(), view = wrap.getBoundingClientRect();
     if (box.top < view.top || box.bottom > view.bottom) {
@@ -1240,11 +1265,14 @@
       if (!S.nextPass && secondsLeft <= .12) {
         const faster = S.fullPass && S.faster && S.bpm < S.piece.bpm;
         const bpm = faster ? Math.min(S.bpm + 5, S.piece.bpm, 240) : S.bpm;
-        const notes = S.notes.filter(n => n.s >= firstBeat && n.s < loopEnd() &&
+        const notes = S.notes.filter(n => n.s + n.d > firstBeat && n.s < loopEnd() &&
           (n.s - firstBeat) * 60 / bpm < .12);
         // A new free-key loop has no tuning yet. Never queue the old guide.
         if (!window.PitchMeter?.freeKey()) {
-          for (const n of notes) fire(n, boundary + (n.s - firstBeat) * 60 / bpm, bpm);
+          for (const n of notes) {
+            const part = noteSegment(n, firstBeat, loopEnd());
+            fire(part, boundary + (part.s - firstBeat) * 60 / bpm, bpm);
+          }
         }
         if (S.metro) metroClick(boundary, true);
         S.nextPass = { bpm, notes, clicked: S.metro };
@@ -1661,12 +1689,12 @@
     const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const midiLabel = m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
     function waitBounds() {
-      const lo = S.loopA != null ? S.loopA * S.bpb : 0;
-      const hi = S.loopB != null ? loopEnd() : S.totalBeats;
-      let first = S.notes.findIndex(n => n.s >= lo - 1e-4 && n.s < hi - 1e-4);
+      const lo = loopStart(), hi = loopEnd();
+      const inRange = n => n.s + n.d > lo && n.s < hi;
+      let first = S.notes.findIndex(inRange);
       let last = -1;
       for (let i = S.notes.length - 1; i >= 0; i--) {
-        if (S.notes[i].s >= lo - 1e-4 && S.notes[i].s < hi - 1e-4) { last = i; break; }
+        if (inRange(S.notes[i])) { last = i; break; }
       }
       if (first < 0) first = 0;
       if (last < first) last = S.notes.length - 1;
@@ -1729,7 +1757,7 @@
       S.waitRange.first = S.waitIdx;
       window.PitchMeter?.beginRound();
       S.curIndex = -2;
-      seekBeat(S.notes[S.waitIdx].s, true);
+      seekBeat(Math.max(loopStart(), S.notes[S.waitIdx].s), true);
       syncWaitBar('按小钢琴、电脑键盘或开麦唱准即可推进');
       notifyState();
     }
@@ -1853,14 +1881,15 @@
       const {bar,beat} = scorePoint(e);
       if (S.selectLoop) { selectBar(bar); return; }
       const note = S.notes[e.target.dataset.i];
+      const onset = note && Number(e.target.dataset.beat ?? note.s);
       if (S.wait && note) {
-        if (S.loopB != null && (note.s < S.loopA*S.bpb || note.s >= loopEnd())) return;
-        seekBeat(note.s);
+        if (S.loopB != null && (onset < loopStart() || onset >= loopEnd())) return;
+        seekBeat(onset);
         window.SMF.note(note.p, Math.min(1.2, note.d * 60 / S.bpm));
         return;
       }
       const running = S.playing && !S.counting && !S.loading;
-      seekBeat(note ? note.s : beat);
+      seekBeat(note ? onset : beat);
       if(note && !running) window.SMF.note(note.p,Math.min(1.2,note.d*60/S.bpm));
     };
   }
@@ -2306,8 +2335,8 @@
     currentTargetNote: () => {
       if (S.wait && S.waitDone) return null;
       const idx = S.wait ? S.waitIdx : S.curIndex;
-      const n = idx >= 0 ? S.notes[idx] : null;
-      if (!n) return null;
+      if (!S.notes[idx]) return null;
+      const n = noteSegment(S.notes[idx], loopStart(), loopEnd());
       return {
         index: n.index, p: n.p, s: n.s, d: n.d,
         bar: Math.floor(n.s / S.bpb),
@@ -2355,8 +2384,9 @@
     stopPreviews,
     practiceMode: () => S.wait ? '逐音练习' : S.exam ? '抽考 · 无旋律' : window.PitchMeter?.freeKey() ? '独立视唱' : '辅助练习',
     practiceNotes: () => window.SMF.currentNotes().filter(n =>
-      n.s >= (S.loopA ?? 0)*S.bpb && n.s < loopEnd() &&
-      (!S.wait || n.index >= (S.waitRange?.first ?? 0))),
+      n.s + n.d > loopStart() && n.s < loopEnd() &&
+      (!S.wait || n.index >= (S.waitRange?.first ?? 0)))
+      .map(n => noteSegment(n, loopStart(), loopEnd())),
     // Input frames and the guide use the same audio clock, in score beats.
     captureBeat: () => S.playing && !S.wait && !S.loading && !S.counting
       ? beatNow()-.06*S.bpm/60 : null,
@@ -2364,8 +2394,10 @@
       if (S.wait) return S.waitDone ? null : window.SMF.currentTargetNote();
       if (!S.playing || S.loading || S.counting) return null;
       const beat = beatNow() - .06*S.bpm/60;
-      const n = S.notes.find(n => beat>=n.s && beat<n.s+n.d && n.s >= (S.loopA??0)*S.bpb);
-      return n ? {index:n.index,p:n.p,s:n.s,bar:Math.floor(n.s/S.bpb),name:sylOf(n.p)} : null;
+      const n = S.notes.find(n => beat>=n.s && beat<n.s+n.d && beat>=loopStart() && beat<loopEnd());
+      if (!n) return null;
+      const {s, bar} = noteSegment(n, loopStart(), loopEnd());
+      return {index:n.index,p:n.p,s,bar,name:sylOf(n.p)};
     },
     inputNote: (midi, opts) => window._handleWaitInput ? window._handleWaitInput(midi, opts) : false,
     flagBars: bars => {

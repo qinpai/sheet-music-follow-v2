@@ -112,7 +112,19 @@ test('曲库的音高、时值、曲号、小节以及音符数一致',()=>{
   }
 });
 
-test('10 曲 695 音按原时值和选定速度独唱，评分上下界及请求大小',()=>{
+test('第 32 首第 13 小节的六个音和《箫》结尾的延音、休止',()=>{
+  const notes=JSON.parse(read('data/notes.json'));
+  const bar=notes[32].filter(n=>n.bar===12);
+  assert.deepEqual(bar.map(n=>n.p),[67,69,67,64,67,64]);
+  assert.deepEqual(bar.map(n=>n.s),[24,24.5,24.75,25,25.5,25.75]);
+  assert.deepEqual(bar.map(n=>n.d),[.5,.25,.25,.5,.25,.25]);
+  assert.deepEqual(notes[3].filter(n=>n.s>=52),[{p:67,s:52,d:3,bar:26}]);
+  const piece=JSON.parse(read('data/pieces.json')).pieces.find(p=>p.id===3);
+  assert.equal(piece.beats-notes[3].at(-1).s-notes[3].at(-1).d,1);
+  assert.equal(piece.noteCount,65);
+});
+
+test('10 曲 693 次起音按原时值和选定速度独唱，评分上下界及请求大小',()=>{
   const pieces=JSON.parse(read('data/pieces.json')).pieces;
   const rows=JSON.parse(read('data/notes.json'));
   let total=0;
@@ -138,7 +150,7 @@ test('10 曲 695 音按原时值和选定速度独唱，评分上下界及请求
       assert.ok(result.score>=98 && result.score<=100);
     }
   }
-  assert.equal(total,695);
+  assert.equal(total,693);
 });
 
 test('音分宽容曲线、节奏比例、漏唱、拖长重复音和调高漂移分别影响分项',()=>{
